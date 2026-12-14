@@ -4,6 +4,29 @@ A desktop application for browsing, editing, and managing SillyTavern character 
 
 ![Image: images/Library.jpg](./images/Library.jpg)
 
+## Installation
+
+### Pre Built Binaries
+Use the pre built binaries on the releases tab (Windows or Linux), or...
+
+### Prerequisites
+- Python 3.11+
+- Windows 10+, macOS 12+, or a modern Linux desktop
+
+On Linux, PyQt6 additionally needs the usual runtime libraries (`libxcb-*`, `libgl1`, fontconfig); on Debian/Ubuntu `sudo apt install python3-pyqt6` or the `libxcb-cursor0` package resolves most missing-plugin issues.
+
+### Setup
+
+```bash
+pip install -r requirements.txt
+```
+
+## Usage
+
+```bash
+python main.py
+```
+
 ## Features
 
 ### Application
@@ -99,26 +122,6 @@ A desktop application for browsing, editing, and managing SillyTavern character 
 - **Auto-detect** — on first launch, common SillyTavern install locations are scanned; if exactly one is found, it's auto-configured
 - **Expression images** — the Gallery tab reads and writes each character's expression images directly in ST's `user/images/<charName>/` folder (plain files, so ST sees every change immediately); the folder is auto-derived from the characters path and overridable in Configure
 - **Directory watcher** — a `QFileSystemWatcher` monitors the ST characters directory and shows a status-bar message when changes are detected
-
-## Installation
-
-### Prerequisites
-- Python 3.11+
-- Windows 10+, macOS 12+, or a modern Linux desktop
-
-On Linux, PyQt6 additionally needs the usual runtime libraries (`libxcb-*`, `libgl1`, fontconfig); on Debian/Ubuntu `sudo apt install python3-pyqt6` or the `libxcb-cursor0` package resolves most missing-plugin issues.
-
-### Setup
-
-```bash
-pip install -r requirements.txt
-```
-
-## Usage
-
-```bash
-python main.py
-```
 
 ### Importing Cards
 1. Go to the **Library** tab
