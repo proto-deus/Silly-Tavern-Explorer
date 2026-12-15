@@ -3,7 +3,6 @@ from __future__ import annotations
 import logging
 import time
 import traceback
-import uuid
 from pathlib import Path
 
 from PyQt6.QtCore import Qt, QThread, pyqtSignal
@@ -31,7 +30,7 @@ from src import ai_prompts
 from src.ai_prompts import build_character_from_answers, build_wizard_question_prompts
 from src.card_models import CharacterCard
 from src.card_parser import write_chara_card_dual
-from src.database import LibraryDatabase, sanitize_filename
+from src.database import LibraryDatabase, card_file_stem
 from src.token_counter import count_card_tokens
 from src import image_safety
 
@@ -473,8 +472,9 @@ class CharacterCreationWizard(QDialog):
 
         save_dir = data_dir() / 'generated'
         save_dir.mkdir(parents=True, exist_ok=True)
-        safe_name = sanitize_filename(card.name or 'Untitled')
-        save_path = save_dir / f"{safe_name}_{uuid.uuid4().hex[:8]}.png"
+        # card_file_stem randomizes the name while the vault is on, so the
+        # generated card's file name does not reveal the character either.
+        save_path = save_dir / f"{card_file_stem(card.name or 'Untitled')}.png"
 
         try:
             import io

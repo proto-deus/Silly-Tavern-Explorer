@@ -12,7 +12,7 @@ import uuid
 from collections.abc import Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from src.card_models import CharacterCard
 from src.card_parser import read_card_data, read_chara_card, read_card_from_json, save_thumbnail
@@ -313,16 +313,66 @@ def _sanitize_filename(name: str) -> str:
 sanitize_filename = _sanitize_filename  # public alias for reuse
 
 
+#: How many hex characters an opaque (obfuscated) card file stem carries.
+#: While the vault is enabled, card files are named ``{16-hex}{ext}`` so the
+#: directory listing gives away no character name; the database row maps the
+#: card id to the file, exactly as it does for the readable convention.
+OPAQUE_STEM_CHARS = 16
+
+
+def is_obfuscated_filename(source_path: str | Path) -> bool:
+    """True when *source_path* follows the vault's opaque name convention.
+
+    Accepts a full path or a bare stem; only the stem is inspected.
+    """
+    stem = Path(str(source_path or '')).stem
+    return bool(re.fullmatch(r'[0-9a-f]{%d}' % OPAQUE_STEM_CHARS, stem))
+
+
+def card_file_stem(name: str) -> str:
+    """The stem a freshly written card file gets under the current policy.
+
+    With the vault enabled the name is opaque (a random hex id): encrypted
+    libraries must not spell out character names in the file system.  The
+    database row keeps the card's real name, and
+    :meth:`LibraryDatabase.restore_card_filenames` turns the files readable
+    again when the vault is disabled.
+    """
+    if vault.get_vault().enabled:
+        return uuid.uuid4().hex[:OPAQUE_STEM_CHARS]
+    return f"{_sanitize_filename(name)}_{uuid.uuid4().hex[:8]}"
+
+
+def _readable_stem_factory(name: str) -> Callable[[], str]:
+    """Stem factory for :meth:`_move_card_files`: ``{safe name}_{8-hex}``.
+
+    Every call generates a fresh suffix, so a collision retry simply gets
+    another draw instead of colliding again.
+    """
+    safe = _sanitize_filename(name)
+    return lambda: f"{safe}_{uuid.uuid4().hex[:8]}"
+
+
+def _opaque_stem_factory() -> Callable[[], str]:
+    """Stem factory for :meth:`_move_card_files`: a fresh 16-hex id."""
+    return lambda: uuid.uuid4().hex[:OPAQUE_STEM_CHARS]
+
+
 def filename_matches_name(source_path: str | Path, name: str) -> bool:
     """True when a card file name already reflects *name*.
 
     The library convention is ``{sanitize_filename(name)}_{8-hex}{ext}``;
     a file named exactly ``{sanitize_filename(name)}{ext}`` (no suffix) also
-    counts, so bulk fixes don't churn already-correct files.
+    counts, so bulk fixes don't churn already-correct files.  While the
+    vault is enabled an opaque file name (``{16-hex}{ext}``) counts as
+    conforming too: it carries no readable name by design, so fixes and
+    migrations never rename it back into a readable one.
     """
     p = Path(str(source_path or ''))
     if not p.stem:
         return False
+    if vault.get_vault().enabled and is_obfuscated_filename(p):
+        return True
     safe = _sanitize_filename(name)
     stem = p.stem
     if stem == safe:
@@ -991,8 +1041,9 @@ class LibraryDatabase:
 
         lib_dir = _get_library_dir()
         ext = source_path.suffix
-        safe_name = _sanitize_filename(card.name)
-        dest_name = f"{safe_name}_{uuid.uuid4().hex[:8]}{ext}"
+        # Opaque (random) name while the vault is on - the file name must not
+        # reveal the character; the readable convention otherwise.
+        dest_name = f"{card_file_stem(card.name)}{ext}"
         dest_path = lib_dir / dest_name
         vault.import_external(source_path, dest_path)
 
@@ -1273,32 +1324,63 @@ class LibraryDatabase:
     def _rename_card_files(
         self, entry: dict, new_name: str,
     ) -> tuple[str, Optional[str]]:
-        """Rename a card's library file (and its thumbnail) to match *new_name*.
+        """Rename a card's library file (and thumbnail) to match *new_name*.
 
-        The random suffix is preserved when it already follows the 8-hex
-        convention (``Aria_abc12345.png`` -> ``Aria Vale_abc12345.png``) and
-        regenerated otherwise, keeping filenames unique. Returns the new
-        (source_path, thumbnail_path); unchanged values are returned when
-        there is nothing to rename (missing file, no thumbnail, ...).
+        The random suffix is preserved when the file already follows the
+        8-hex convention (``Aria_abc12345.png`` -> ``Aria Vale_abc12345.png``)
+        and regenerated otherwise, keeping filenames unique.
+        """
+        src_stem = Path(entry.get('source_path') or '').stem
+        match = re.search(r'_([0-9a-f]{8})$', src_stem)
+        kept = match.group(1) if match else None
+
+        def make_stem() -> str:
+            nonlocal kept
+            if kept is not None:
+                # The preserved suffix is handed out exactly once; every
+                # later call is a collision retry and must draw afresh.
+                suffix, kept = kept, None
+                return f"{_sanitize_filename(new_name)}_{suffix}"
+            return f"{_sanitize_filename(new_name)}_{uuid.uuid4().hex[:8]}"
+
+        return self._move_card_files(entry, make_stem)
+
+    def _obfuscate_card_files(
+        self, entry: dict,
+    ) -> tuple[str, Optional[str]]:
+        """Give a card's library file (and thumbnail) an opaque random name.
+
+        Used while the vault is enabled, where a readable file name would
+        defeat the point of the encryption: the directory listing must not
+        reveal which character each file belongs to.
+        """
+        return self._move_card_files(entry, _opaque_stem_factory())
+
+    def _move_card_files(
+        self, entry: dict, make_stem: Callable[[], str],
+    ) -> tuple[str, Optional[str]]:
+        """Rename a card's library file (and its thumbnail) to ``{make_stem()}{ext}``.
+
+        The caller supplies a stem factory: the first call may produce a
+        deliberate name (preserving an existing suffix), while retries after
+        a collision get a fresh draw and stay unique.  A genuinely different
+        existing file forces a fresh stem; a case-only difference renames in
+        place (same file).  Returns the new (source_path, thumbnail_path);
+        unchanged values are returned when there is nothing to rename
+        (missing file, no thumbnail, ...).
         """
         source = entry.get('source_path') or ''
         src_path = Path(source)
         if not source or not src_path.exists():
             logger.warning(
                 "Cannot rename file for card '%s': source missing (%s)",
-                new_name, source or '<none>',
+                entry.get('name', ''), source or '<none>',
             )
             return source, entry.get('thumbnail_path')
 
-        safe_name = _sanitize_filename(new_name)
-        match = re.search(r'_([0-9a-f]{8})$', src_path.stem)
-        suffix = match.group(1) if match else uuid.uuid4().hex[:8]
-        new_path = src_path.parent / f"{safe_name}_{suffix}{src_path.suffix}"
-        # A genuinely different existing file forces a fresh suffix; a
-        # case-only difference renames in place (same file).
+        new_path = src_path.parent / f"{make_stem()}{src_path.suffix}"
         while new_path.exists() and os.path.normcase(str(new_path)) != os.path.normcase(source):
-            suffix = uuid.uuid4().hex[:8]
-            new_path = src_path.parent / f"{safe_name}_{suffix}{src_path.suffix}"
+            new_path = src_path.parent / f"{make_stem()}{src_path.suffix}"
         if os.path.normcase(str(new_path)) != os.path.normcase(source):
             src_path.rename(new_path)
             logger.info("Renamed card file %s -> %s", src_path.name, new_path.name)
@@ -1339,6 +1421,9 @@ class LibraryDatabase:
         longer reflects their name (e.g. renamed before the rename-on-save
         feature existed). No-op when the file already conforms or is
         missing. Returns True when a file was renamed.
+
+        While the vault is enabled, "conforming" means opaque: a fix
+        obfuscates the file name instead of writing a readable one.
         """
         entry = self.get_by_id(char_id)
         if entry is None:
@@ -1347,7 +1432,10 @@ class LibraryDatabase:
         name = entry.get('name') or ''
         if not source or filename_matches_name(source, name):
             return False
-        new_source, new_thumb = self._rename_card_files(entry, name)
+        if vault.get_vault().enabled:
+            new_source, new_thumb = self._obfuscate_card_files(entry)
+        else:
+            new_source, new_thumb = self._rename_card_files(entry, name)
         if new_source == source:
             return False
         with self._conn() as conn:
@@ -1358,6 +1446,106 @@ class LibraryDatabase:
             conn.commit()
         logger.info("Aligned card file name for ID %s ('%s')", char_id, name)
         return True
+
+    # ---- vault card-filename obfuscation --------------------------------
+
+    def _char_file_rows(self) -> list[dict]:
+        """Every card's id/name/source_path/thumbnail_path, no heavy fields."""
+        with self._conn() as conn:
+            rows = conn.execute(
+                'SELECT id, name, source_path, thumbnail_path FROM characters'
+            ).fetchall()
+        return [
+            dict(zip(('id', 'name', 'source_path', 'thumbnail_path'), row, strict=True))
+            for row in rows
+        ]
+
+    def _apply_row_paths(self, row: dict, paths: tuple[str, Optional[str]]) -> bool:
+        """Store a ``_move_card_files`` result in the row; True when moved."""
+        new_source, new_thumb = paths
+        if new_source == (row.get('source_path') or ''):
+            return False
+        with self._conn() as conn:
+            conn.execute(
+                'UPDATE characters SET source_path = ?, thumbnail_path = ? WHERE id = ?',
+                (new_source, new_thumb, row['id']),
+            )
+            conn.commit()
+        return True
+
+    def _filename_pass(
+        self,
+        progress: Optional[Callable[[int, int, str], None]],
+        cancelled: Optional[Callable[[], bool]],
+        predicate: Callable[[dict], bool],
+        mover: Callable[[dict], tuple[str, Optional[str]]],
+        label: str,
+    ) -> tuple[int, int]:
+        """Rename every card file *predicate* selects; returns ``(moved, failed)``.
+
+        Each row is updated right after its files move, so a crash (or a
+        cancel) leaves every row pointing at the file that is actually on
+        disk; re-running the pass finishes the rest.  Cards with a missing
+        source file are skipped: they are ghosts the Library Doctor reports,
+        not failures of this pass.
+        """
+        rows = self._char_file_rows()
+        changed = 0
+        failed = 0
+        total = len(rows)
+        for index, row in enumerate(rows):
+            if cancelled is not None and cancelled():
+                break
+            filename = Path(row.get('source_path') or '').name
+            try:
+                if predicate(row) and self._apply_row_paths(row, mover(row)):
+                    changed += 1
+            except OSError as exc:
+                failed += 1
+                logger.error('Cannot %s file name for %s: %s', label, filename, exc)
+            if progress is not None:
+                progress(index + 1, total, filename)
+        return changed, failed
+
+    def obfuscate_card_filenames(
+        self,
+        progress: Optional[Callable[[int, int, str], None]] = None,
+        cancelled: Optional[Callable[[], bool]] = None,
+    ) -> tuple[int, int]:
+        """Replace readable card file names with opaque ones (enable pass).
+
+        Every card file still following the readable ``{name}_{8-hex}``
+        convention - and its thumbnail - is renamed to a random 16-hex id
+        while the vault is enabled, so the directory listing reveals no
+        character names.  Card ids, chat sessions, collections and
+        SillyTavern links are untouched: they key on the id, not the file
+        name.  Returns ``(renamed, failed)``.
+        """
+        return self._filename_pass(
+            progress, cancelled,
+            predicate=lambda row: not is_obfuscated_filename(row.get('source_path')),
+            mover=self._obfuscate_card_files,
+            label='obfuscate',
+        )
+
+    def restore_card_filenames(
+        self,
+        progress: Optional[Callable[[int, int, str], None]] = None,
+        cancelled: Optional[Callable[[], bool]] = None,
+    ) -> tuple[int, int]:
+        """Rename opaque card files back to the readable convention (disable pass).
+
+        The inverse of :meth:`obfuscate_card_filenames`: each ``{16-hex}``
+        file becomes ``{sanitize_filename(name)}_{8-hex}{ext}`` again.  The
+        readable name comes from the row, so cards keep their identity
+        across the round trip.  Returns ``(renamed, failed)``.
+        """
+        return self._filename_pass(
+            progress, cancelled,
+            predicate=lambda row: is_obfuscated_filename(row.get('source_path')),
+            mover=lambda row: self._rename_card_files(row, row.get('name') or ''),
+            label='restore',
+        )
 
     def update_card(
         self,
@@ -1405,13 +1593,19 @@ class LibraryDatabase:
         new_thumb = entry.get('thumbnail_path')
         renamed = False
         if rename_file_on_name_change and card.name and card.name != entry.get('name', ''):
-            try:
-                new_source, new_thumb = self._rename_card_files(entry, card.name)
-                renamed = new_source != source
-            except OSError as e:
-                # The content was already written to the old file — keep
-                # the old paths so the save still succeeds.
-                logger.error("Failed to rename card file for ID %s: %s", char_id, e)
+            if vault.get_vault().enabled:
+                # The file name is opaque while the vault is on: it carries
+                # no readable name, so a rename cannot leak or hide the new
+                # name - keep the file as it is.
+                pass
+            else:
+                try:
+                    new_source, new_thumb = self._rename_card_files(entry, card.name)
+                    renamed = new_source != source
+                except OSError as e:
+                    # The content was already written to the old file — keep
+                    # the old paths so the save still succeeds.
+                    logger.error("Failed to rename card file for ID %s: %s", char_id, e)
 
         if regen_thumbnail:
             thumb_path = new_thumb

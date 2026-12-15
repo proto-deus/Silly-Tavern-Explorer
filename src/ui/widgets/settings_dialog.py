@@ -1524,8 +1524,10 @@ class _EncryptionPanel(QWidget):
         if enabled:
             self._note.setText(
                 'The database is encrypted when the app closes and unlocked '
-                'with your password at startup. Exported files and '
-                'SillyTavern sync copies are always plain text.'
+                'with your password at startup. Card files are also renamed '
+                'to random ids, so the folder listing does not reveal your '
+                'characters. Exported files and SillyTavern sync copies are '
+                'always plain text.'
             )
         else:
             self._note.setText(
@@ -1591,7 +1593,39 @@ class _EncryptionPanel(QWidget):
                 f'Encryption is on, but {failed} file(s) could not be '
                 'encrypted. See the log for details.',
             )
+        if completed:
+            self._obfuscate_card_names()
         self._refresh()
+
+    def _obfuscate_card_names(self) -> None:
+        """Replace readable card file names with opaque ones (encryption on).
+
+        The vault encrypts file contents, but a file named after its
+        character still gives the secret away in the directory listing, so
+        enabling encryption also renames the card files to random ids (the
+        database keeps the mapping).  A failure leaves those names readable
+        but everything else working - worth a warning, not a rollback.
+        """
+        from src import vault
+        try:
+            renamed, failed = vault.obfuscate_filenames()
+        except Exception:
+            logger.exception("Card filename obfuscation failed")
+            QMessageBox.warning(
+                self, 'Enable Encryption',
+                'Encryption is on, but the card file names could not be '
+                'randomized. See the log for details.',
+            )
+            return
+        if failed:
+            QMessageBox.warning(
+                self, 'Enable Encryption',
+                f'Encryption is on, but {failed} card file name(s) could '
+                'not be randomized and remain readable on disk. See the '
+                'log for details.',
+            )
+        else:
+            logger.info("Obfuscated %d card file name(s)", renamed)
 
     def _on_change_password(self) -> None:
         from src import vault
@@ -1640,6 +1674,24 @@ class _EncryptionPanel(QWidget):
                 'still on so no data is left unreadable.',
             )
             return
+        try:
+            renamed, failed = vault.restore_filenames()
+        except Exception:
+            logger.exception("Card filename restore failed")
+            QMessageBox.warning(
+                self, 'Disable Encryption',
+                'Encryption is still on: the card file names could not be '
+                'made readable again. See the log for details.',
+            )
+            return
+        if failed:
+            QMessageBox.warning(
+                self, 'Disable Encryption',
+                f'{failed} card file name(s) could not be made readable. '
+                'Encryption is still on so no data is left unreadable.',
+            )
+            return
+        logger.info("Restored %d card file name(s)", renamed)
         try:
             if not vault.get_vault().verify_password(password):
                 QMessageBox.critical(

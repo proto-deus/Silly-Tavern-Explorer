@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import uuid
 from pathlib import Path
 
 from PyQt6.QtCore import Qt, pyqtSignal
@@ -21,7 +20,7 @@ from PyQt6.QtWidgets import (
 from src.app_paths import data_dir
 from src.card_models import CharacterCard
 from src.card_parser import write_chara_card_dual
-from src.database import LibraryDatabase, sanitize_filename
+from src.database import LibraryDatabase, card_file_stem
 from src import image_safety
 
 logger = logging.getLogger(__name__)
@@ -118,8 +117,9 @@ class NewCharacterDialog(QDialog):
 
         save_dir = data_dir() / 'generated'
         save_dir.mkdir(parents=True, exist_ok=True)
-        safe_name = sanitize_filename(name or 'Untitled')
-        save_path = save_dir / f"{safe_name}_{uuid.uuid4().hex[:8]}.png"
+        # card_file_stem randomizes the name while the vault is on, so the
+        # new card's file name does not reveal the character either.
+        save_path = save_dir / f"{card_file_stem(name or 'Untitled')}.png"
 
         try:
             import io

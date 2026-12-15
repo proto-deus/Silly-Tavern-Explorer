@@ -244,7 +244,11 @@ def main():
                 )
                 try:
                     vault.seal_all_files()
-                    vault.seal_database()
+                    # The same crash may have hit between enabling and the
+                    # filename pass, leaving card names readable on disk.
+                    vault.obfuscate_filenames()
+                    # The database itself is NOT sealed here: the app is
+                    # about to open it (it is sealed on exit instead).
                 except Exception:
                     logging.getLogger(__name__).exception(
                         "Could not finish the encryption migration",

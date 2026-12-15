@@ -648,7 +648,19 @@ class LibraryTab(QWidget):
         self._fav_btn = QPushButton('Favorite')
         self._fav_btn.setCheckable(True)
         self._fav_btn.setEnabled(False)
-        self._fav_btn.clicked.connect(self._on_toggle_favorite)
+        # The clicked signal delivers its checked-state bool; connected
+        # directly it would land in the handlers' optional char_id parameter
+        # (toggle_favorite(False) -> "Character ID False not found"), so the
+        # connections drop it instead of forwarding it.
+        # The clicked signal delivers its checked-state bool; connected
+        # directly it would land in the handlers' optional char_id parameter
+        # (toggle_favorite(False) -> "Character ID False not found", or
+        # clicked(True) toggling card id 1), so the connection drops it.
+        # The clicked signal delivers its checked-state bool; connected
+        # directly it would land in the handlers' optional char_id parameter
+        # (toggle_favorite(False) -> "Character ID False not found", or
+        # clicked(True) toggling card id 1), so the connection drops it.
+        self._fav_btn.clicked.connect(lambda: self._on_toggle_favorite())
         btn_row.addWidget(self._fav_btn)
 
         self._add_to_collection_btn = QPushButton('Add to collection')
@@ -656,7 +668,9 @@ class LibraryTab(QWidget):
         self._add_to_collection_btn.setToolTip(
             "Add the selected card to a new or existing collection"
         )
-        self._add_to_collection_btn.clicked.connect(self._on_assign_collections)
+        # See _fav_btn above: clicked() carries a bool that must not become
+        # the handlers' char_id.
+        self._add_to_collection_btn.clicked.connect(lambda: self._on_assign_collections())
         btn_row.addWidget(self._add_to_collection_btn)
 
         self._collections_btn = QPushButton('Collections')
@@ -668,22 +682,22 @@ class LibraryTab(QWidget):
 
         self._delete_btn = QPushButton('Delete')
         self._delete_btn.setEnabled(False)
-        self._delete_btn.clicked.connect(self._on_delete)
+        self._delete_btn.clicked.connect(lambda: self._on_delete())
         btn_row.addWidget(self._delete_btn)
 
         self._export_png_btn = QPushButton('Export as PNG')
         self._export_png_btn.setEnabled(False)
-        self._export_png_btn.clicked.connect(self._on_export_png)
+        self._export_png_btn.clicked.connect(lambda: self._on_export_png())
         btn_row.addWidget(self._export_png_btn)
 
         self._export_json_btn = QPushButton('Export as JSON')
         self._export_json_btn.setEnabled(False)
-        self._export_json_btn.clicked.connect(self._on_export_json)
+        self._export_json_btn.clicked.connect(lambda: self._on_export_json())
         btn_row.addWidget(self._export_json_btn)
 
         self._open_folder_btn = QPushButton('Open Folder')
         self._open_folder_btn.setEnabled(False)
-        self._open_folder_btn.clicked.connect(self._on_open_folder)
+        self._open_folder_btn.clicked.connect(lambda: self._on_open_folder())
         btn_row.addWidget(self._open_folder_btn)
 
         self._bulk_delete_btn = QPushButton('Bulk Delete')
@@ -2093,9 +2107,7 @@ class LibraryTab(QWidget):
             QMessageBox.warning(self, 'Duplicate', 'Source file not found.')
             return
 
-        import uuid
         from src.card_models import build_duplicate_card
-        from src.database import _get_library_dir, sanitize_filename
         from src.token_counter import count_card_tokens
 
         raw = read_card_data(source)
@@ -2106,16 +2118,12 @@ class LibraryTab(QWidget):
         clone = build_duplicate_card(base)
         clone.token_count = count_card_tokens(clone)
 
-        lib_dir = _get_library_dir()
-        ext = Path(source).suffix
-        # Sanitize: card names may contain characters illegal on Windows,
-        # and the copy must stay inside the try (slot exceptions abort the
-        # process under PyQt6).
-        dest_path = lib_dir / f"{sanitize_filename(clone.name)[:60]}_{uuid.uuid4().hex[:8]}{ext}"
         try:
-            from src import vault
-            vault.import_external(source, str(dest_path))
-            clone.source_path = str(dest_path)
+            # add_card copies the source into the library under the current
+            # naming policy (opaque while the vault is on).  The staging
+            # copy this used to make by hand stayed behind in the library
+            # folder with a readable name - a leak and an orphan file.
+            clone.source_path = source
             new_id = self.db.add_card(clone)
             self.status_message.emit(f"Duplicated as '{clone.name}'", 4000)
             self.load_cards()
