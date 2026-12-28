@@ -38,6 +38,9 @@ jobs:
             requirements-dev.txt
 
       - name: Install dependencies
+        # shell: bash because the Linux library block below uses bash syntax;
+        # the default shell on Windows (pwsh) rejects it at parse time.
+        shell: bash
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt -r requirements-dev.txt

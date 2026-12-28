@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sqlite3
+import sys
 import time
 import zipfile
 from pathlib import Path
@@ -265,7 +266,17 @@ class TestCraftedMemberNames:
         '/etc/passwd',          # absolute path
         '//server/share/x.png',  # UNC path
         'cards/a:b.png',        # alternate data stream
-        '',                     # empty member name
+        pytest.param(
+            '',  # empty member name
+            # Python 3.11's zipfile refuses to write an empty member name
+            # (IndexError inside ZipFile.writestr), so the crafted zip cannot
+            # even be created there; 3.12+ accepts it and the validator must
+            # still reject the entry.
+            marks=pytest.mark.skipif(
+                sys.version_info < (3, 12),
+                reason='zipfile on 3.11 cannot write empty member names',
+            ),
+        ),
     ])
     def test_unsafe_member_names_are_rejected(self, tmp_path, member):
         target = tmp_path / 'target-data'
