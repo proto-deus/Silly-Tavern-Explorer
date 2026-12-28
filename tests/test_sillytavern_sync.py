@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 from PIL import Image
@@ -453,14 +452,13 @@ class TestCompareLibraries:
         pairs = compare_libraries(ex, st)
         matched = [p for p in pairs if p.category in (SyncCategory.IN_SYNC, SyncCategory.UNLINKED_MATCH)]
         only_ex = [p for p in pairs if p.category == SyncCategory.ONLY_EXPLORER]
-        if os.name == 'nt':
-            # On Windows (case-insensitive FS), the two ST filenames collide
-            # so only one explorer card can match the single ST entry
-            assert len(matched) == 1
-            assert len(only_ex) == 1
-        else:
-            assert len(matched) == 2
-            assert len(only_ex) == 0
+        # Name+creator matching is case-insensitive on every OS, and _fs_key
+        # case-folds filenames unconditionally (see its docstring), so the
+        # two ST filenames 'Noah.png'/'noah.png' collide even on a
+        # case-sensitive filesystem: only one explorer card can match, and
+        # the other stays ONLY_EXPLORER.
+        assert len(matched) == 1
+        assert len(only_ex) == 1
 
 
 class TestSummarizePairs:

@@ -7,6 +7,7 @@ push/pull conversions, plan builders, and the bulk executor.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -83,8 +84,16 @@ def write_st_book(worlds_dir: Path, filename: str, book: CharacterBook) -> Path:
 class TestResolveWorldsDir:
 
     def test_sibling_of_characters(self):
-        assert resolve_worlds_dir(r'C:\ST\data\default-user\characters') \
-            == Path(r'C:\ST\data\default-user\worlds')
+        # Portable check: build the path with this OS's separator so the
+        # parent/sibling logic is exercised on every platform.
+        parent = Path('ST') / 'data' / 'default-user'
+        assert resolve_worlds_dir(parent / 'characters') == parent / 'worlds'
+        if os.name == 'nt':
+            # A raw backslash-separated Windows string is only a multi-level
+            # path on Windows; on POSIX it is a single flat filename (and the
+            # portable assertion above covers that case).
+            assert resolve_worlds_dir(r'C:\ST\data\default-user\characters') \
+                == Path(r'C:\ST\data\default-user\worlds')
 
     def test_case_insensitive_characters_name(self):
         assert resolve_worlds_dir('/st/data/user/Characters') \

@@ -819,7 +819,10 @@ def test_safe_filename_component_rejects_traversal():
     assert safe_filename_component('.') == ''
     assert safe_filename_component('..') == ''
     assert safe_filename_component('a/b/c.png') == 'c.png'
-    assert safe_filename_component('..\\evil.png') in ('evil.png', '..\\evil.png')
+    # On Windows the backslash separates, so the result is 'evil.png'; on
+    # POSIX it is a literal character in the name and gets sanitized to
+    # '.._evil.png'. Both are a single safe component with no traversal.
+    assert safe_filename_component('..\\evil.png') in ('evil.png', '.._evil.png')
     assert safe_filename_component('Hero.png') == 'Hero.png'
 
 
