@@ -1,0 +1,13 @@
+# NOTE (security): Pillow < 13.1.0 carries CVE-2026-137940 — a denial of
+# service via an integer overflow in the optional PIL.ImageMath module.
+# No fixed release exists on PyPI yet (13.1.0 unreleased at the time of
+# writing).  ST Explorer never imports PIL.ImageMath, so the vulnerable
+# code path is unreachable; tests/test_security_fixes.py enforces that.
+# Revisit (and bump the floor) once Pillow 13.1.0 is published.
+PyQt6>=6.5.0
+Pillow>=10.0.0
+tiktoken>=0.5.0
+requests>=2.31.0
+markdown>=3.5.0
+cryptography>=42.0.0
+symspellpy>=6.7.0

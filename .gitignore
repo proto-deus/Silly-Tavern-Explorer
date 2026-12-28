@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+*.spec
+!build.spec
+/STExplorer.exe
+*.exe
+.venv/
+venv/
+.ruff_cache/
+changes.txt
+.text/
