@@ -161,6 +161,14 @@ def _make_card_png(path: Path, name: str) -> None:
 
 
 class TestScriptEndToEnd:
+    # The migration script is kept out of the repository (it is a local
+    # maintenance utility); these end-to-end tests run wherever the script
+    # exists and skip cleanly where it does not (CI).
+    pytestmark = pytest.mark.skipif(
+        not SCRIPT_PATH.exists(),
+        reason='scripts/fix_card_filenames.py is not present (local-only utility)',
+    )
+
     @pytest.fixture
     def real_home(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         """A dedicated ST_EXPLORER_HOME inherited by subprocesses."""
