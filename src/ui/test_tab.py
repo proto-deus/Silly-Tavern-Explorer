@@ -306,6 +306,7 @@ class _ChatWorker(QThread):
         session_id: str = '',
         provider: str = '',
         model: str = '',
+        style_note: str = '',
     ):
         super().__init__(parent)
         self.client = client
@@ -315,6 +316,9 @@ class _ChatWorker(QThread):
         self.jailbreak = jailbreak
         self.examples_block = examples_block
         self.injections = list(injections or [])
+        # The per-reply style directive of the Vary rotation ('' = none);
+        # sent as its own trailing system block after the jailbreak.
+        self.style_note = style_note
         # How the completed text is applied: 'assistant' appends a new reply,
         # 'user' appends the model-written {{user}} message (Impersonate), and
         # 'continue' extends the last assistant reply.
@@ -348,6 +352,7 @@ class _ChatWorker(QThread):
                 examples_block=self.examples_block,
                 injections=self.injections,
                 conversation_start_header=self.conversation_start_header,
+                style_note=self.style_note,
             ):
                 if self._cancel:
                     return
@@ -755,6 +760,7 @@ class TestTab(QWidget):
             check.blockSignals(True)
             check.setChecked(self._style_variation)
             check.blockSignals(False)
+        self._refresh_vary_tooltip()
         view = settings.get('view_mode', 'chat')
         self._view_mode = view if view in ('chat', 'visual_novel') else 'chat'
 
@@ -898,12 +904,39 @@ class TestTab(QWidget):
         )
         return f'Style note for this reply only: {text}'
 
+    def _refresh_vary_tooltip(self) -> None:
+        """Show the directive the *next* reply will use on the Vary checkbox.
+
+        Peeking (never consuming) keeps the rotation untouched; the hover
+        text is refreshed whenever the rotation or the toggle changes, so
+        it always names the cue the next request will actually send.
+        """
+        check = getattr(self, '_vary_check', None)
+        if check is None:
+            return
+        text = (
+            'Rotate a small style directive into each reply (opening, '
+            'rhythm, focus) so consecutive messages do not follow the same '
+            'structure.\n'
+            'The directive for the next reply is shown here and in the '
+            'Context Inspector.'
+        )
+        if not self._style_variation:
+            text += '\nCurrently off: replies use only the base instructions.'
+        else:
+            # The raw cue, macros unsubstituted: names resolve at send time
+            # (a card may not even be selected yet), so substituting here
+            # could show stale or blank names.
+            text += f'\nNext directive: {self._style_picker.peek()}'
+        check.setToolTip(text)
+
     def _on_vary_toggled(self, on: bool) -> None:
         """Persist the style-variation toggle (same write-through as view mode)."""
         self._style_variation = bool(on)
         settings = load_test_settings()
         settings['style_variation'] = self._style_variation
         save_test_settings(settings)
+        self._refresh_vary_tooltip()
 
     def _effective_preset(self) -> APIPreset:
         """Preset for the next chat request: per-chat overrides + seed bump."""
@@ -1200,15 +1233,9 @@ class TestTab(QWidget):
         self._refresh_min_p_tooltip()
         self._vary_check = QCheckBox('Vary')
         self._vary_check.setChecked(self._style_variation)
-        self._vary_check.setToolTip(
-            'Rotate a small style directive into each reply (opening, '
-            'rhythm, focus) so consecutive messages do not follow the same '
-            'structure.\n'
-            'The directive for the next reply is shown in the Context '
-            'Inspector.'
-        )
         self._vary_check.toggled.connect(self._on_vary_toggled)
         settings_row.addWidget(self._vary_check)
+        self._refresh_vary_tooltip()
         settings_row.addStretch()
         right_layout.addLayout(settings_row)
 
@@ -2025,6 +2052,8 @@ class TestTab(QWidget):
         # The plan is the exact payload the send path builds (system blocks,
         # example dialogue, history + depth injections, post-history and
         # jailbreak), so the label can't drift from what is actually sent.
+        # The Vary rotation's next directive is part of that payload (peek,
+        # not consume - the rotation must not advance on a mere recount).
         plan = build_context_plan(
             self._card,
             self._messages,
@@ -2042,6 +2071,7 @@ class TestTab(QWidget):
             # leaving it out made this label under-count the real payload
             # for every non-default template.
             template_post_history=self._sys_template().post_history,
+            style_note=self._style_note(consume=False),
             context_template=self._ctx_template(),
         )
         total = plan.total_tokens
@@ -2195,15 +2225,20 @@ class TestTab(QWidget):
         )
         ctx_template = self._ctx_template()
         jailbreak = self._jailbreak_text()
-        if mode == 'assistant':
-            note = self._style_note(consume=True)
-            if note:
-                jailbreak = f'{jailbreak}\n\n{note}' if jailbreak.strip() else note
         mode_prompt = self._mode_prompt(mode)
         if mode_prompt:
             jailbreak = f'{jailbreak}\n\n{mode_prompt}' if jailbreak.strip() else mode_prompt
         if jailbreak.strip():
             jailbreak = context_templates.render_jailbreak(ctx_template, jailbreak)
+        # The Vary rotation's per-reply directive rides as its own trailing
+        # system block — after the jailbreak, in the strongest
+        # late-attention position — instead of being folded into it, so the
+        # Context Inspector can show it as the separate block the wire
+        # actually sends.
+        style_note = self._style_note(consume=True) if mode == 'assistant' else ''
+        if style_note:
+            # The rotation advanced; the hover text must name the new cue.
+            self._refresh_vary_tooltip()
         post_history = self._post_history_text()
         if post_history.strip():
             post_history = context_templates.render_post_history(
@@ -2217,7 +2252,7 @@ class TestTab(QWidget):
         # starts a background summarizer and never mutates the request.
         self._summarize_evicted(
             system, api_history, injections,
-            trailing=[examples_block, post_history, jailbreak],
+            trailing=[examples_block, post_history, jailbreak, style_note],
         )
         self._worker = _ChatWorker(
             client, system, api_history, self,
@@ -2226,6 +2261,7 @@ class TestTab(QWidget):
             examples_block=examples_block,
             injections=injections,
             mode=mode,
+            style_note=style_note,
             name_prefixes=context_templates.name_prefixes(
                 ctx_template, self._user_name,
                 self._card.name if self._card else '',
@@ -2889,17 +2925,15 @@ class TestTab(QWidget):
         # The trailing blocks are rendered the way the send path renders
         # them, so the preview shows the final text.  The jailbreak comes
         # from the argument, not from the stored value: the Context
-        # Inspector previews the *edited* text before it is applied.
+        # Inspector previews the *edited* text before it is applied.  The
+        # Vary rotation's next directive is passed separately so it gets
+        # its own visible block, exactly like the send path sends it.
         rendered_jailbreak = self._jailbreak_text(jailbreak)
-        note = self._style_note(consume=False)
-        if note:
-            rendered_jailbreak = (
-                f'{rendered_jailbreak}\n\n{note}' if rendered_jailbreak.strip() else note
-            )
         if rendered_jailbreak.strip():
             rendered_jailbreak = context_templates.render_jailbreak(
                 ctx_template, rendered_jailbreak,
             )
+        style_note = self._style_note(consume=False)
         rendered_post_history = self._post_history_text()
         if rendered_post_history.strip():
             rendered_post_history = context_templates.render_post_history(
@@ -2922,6 +2956,7 @@ class TestTab(QWidget):
             author_note=author_note if isinstance(author_note, dict) else note_text,
             jailbreak=rendered_jailbreak,
             post_history=rendered_post_history,
+            style_note=style_note,
             examples_block=examples_block,
             example_turns=self._examples_for_history(),
             extra_books=self._extra_books,

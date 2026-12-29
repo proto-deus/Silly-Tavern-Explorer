@@ -194,6 +194,7 @@ def build_preview(
     author_note: str | dict | None = None,
     jailbreak: str = '',
     post_history: str = '',
+    style_note: str = '',
     examples_block: str = '',
     example_turns: list[dict] | None = None,
     depth_injections: Any = None,
@@ -225,6 +226,10 @@ def build_preview(
             Inspector's note editor produces.
         jailbreak: The user's own trailing instructions (depth 0).
         post_history: The card's / template's post-history instructions.
+        style_note: The per-reply style directive of the Vary rotation
+            (already macro-substituted).  It gets its own labelled block
+            after the jailbreak, and its own trailing system message in
+            the payload — exactly where the send path puts it.
         examples_block: The example dialogue as a trailing block (the
             "post-history" placement).
         example_turns: The example dialogue as fake history turns (the
@@ -340,6 +345,10 @@ def build_preview(
         blocks.append(PreviewBlock(
             'Jailbreak', jailbreak, token_fn(jailbreak), 'system',
         ))
+    if style_note and style_note.strip():
+        blocks.append(PreviewBlock(
+            'Style cue (this reply)', style_note, token_fn(style_note), 'system',
+        ))
 
     system_text = assemble_system(
         card, history, user_name=user_name, persona=persona_text,
@@ -358,13 +367,14 @@ def build_preview(
 
     # The payload is assembled exactly like the send path
     # (AIClient.generate_chat): the system message, the history, then the
-    # trailing blocks in the order examples -> post-history -> jailbreak.
+    # trailing blocks in the order examples -> post-history -> jailbreak ->
+    # style note.
     payload: list[dict] = []
     if system_text.strip():
         payload.append({'role': 'system', 'content': system_text})
     payload.extend(history_for_api(api_history, name_prefixes))
     trailing = [
-        block for block in (examples_block, post_history, jailbreak)
+        block for block in (examples_block, post_history, jailbreak, style_note)
         if block and block.strip()
     ]
     for block in trailing:

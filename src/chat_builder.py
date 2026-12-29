@@ -1645,6 +1645,7 @@ def build_context_plan(
     author_note: dict | None = None,
     jailbreak: str = '',
     template_post_history: str = '',
+    style_note: str = '',
     attributes: list[dict] | None = None,
     context_template: ContextTemplate | None = None,
 ) -> ContextPlan:
@@ -1656,7 +1657,10 @@ def build_context_plan(
     (placed per *example_placement*: ``'system'``, ``'post_history'`` or the
     legacy ``'history'`` turns), the message history with depth injections
     (Author's Note / ``at_depth`` world info) spliced in, the trailing
-    post-history instructions, and the user *jailbreak* block after them.
+    post-history instructions, the user *jailbreak* block after them, and
+    finally the per-reply *style_note* of the Vary rotation.  Including the
+    note here keeps the token label honest: the payload really does carry
+    it, so the budget must too.
     *context_template* drives block framing, names behavior, and example
     rendering exactly as it does on the send path.  Pure function (token
     counting injectable).
@@ -1751,6 +1755,15 @@ def build_context_plan(
         jb_text = substitute_macros(jb, user_name, card.name or '', custom_macros)
         jb_text = render_jailbreak(context_template, jb_text)
         sections.append(ContextSection('Jailbreak', jb_text, token_fn(jb_text)))
+
+    note = (style_note or '').strip()
+    if note:
+        # Already macro-substituted by the caller (see TestTab._style_note);
+        # shown as its own section so the plan mirrors the wire, where the
+        # note is a separate trailing system block after the jailbreak.
+        sections.append(ContextSection(
+            'Style cue (this reply)', note, token_fn(note),
+        ))
 
     return ContextPlan(
         sections=sections,

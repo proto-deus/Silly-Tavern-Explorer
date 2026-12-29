@@ -1588,6 +1588,7 @@ class AIClient:
         examples_block: str = '',
         injections: Optional[list] = None,
         conversation_start_header: Optional[str] = None,
+        style_note: str = '',
     ) -> str | Generator[str, None, None]:
         """Generate a chat completion over a full message history.
 
@@ -1596,8 +1597,10 @@ class AIClient:
         system message is prepended to *messages*.  Trailing system blocks are
         appended after the history in this order: *examples_block* (few-shot
         example dialogue), *post_history* (the card's post-history
-        instructions), *jailbreak* (the user's own trailing instructions).
-        Each is injected at depth 0, mirroring SillyTavern: instructions
+        instructions), *jailbreak* (the user's own trailing instructions),
+        *style_note* (the per-reply style directive of the Vary rotation —
+        last, so it sits in the strongest late-attention position).  Each is
+        injected at depth 0, mirroring SillyTavern: instructions
         placed after the history steer the model far more strongly than the
         same text buried in the system prompt.
 
@@ -1618,7 +1621,7 @@ class AIClient:
             full_messages.append({'role': 'system', 'content': system})
         full_messages.extend(messages)
         trailing = [
-            block for block in (examples_block, post_history, jailbreak)
+            block for block in (examples_block, post_history, jailbreak, style_note)
             if block and block.strip()
         ]
         for block in trailing:
