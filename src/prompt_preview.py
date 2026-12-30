@@ -56,6 +56,7 @@ _LABEL_MAP = {
     'World Info (after character)': 'Character book (after character)',
     'User Persona': 'User persona',
     'Persistent Attributes': 'Persistent attributes',
+    'Chat Objectives': 'Chat objectives',
     'Chat Memory': 'Chat memory',
     'Example Dialogue (system prompt)': 'Example dialogue',
     'Example Dialogue (post-history)': 'Example dialogue (post-history)',
@@ -191,6 +192,7 @@ def build_preview(
     personas: Any = None,
     memories: list[dict] | None = None,
     attributes: list[dict] | None = None,
+    objectives: list[dict] | None = None,
     author_note: str | dict | None = None,
     jailbreak: str = '',
     post_history: str = '',
@@ -220,6 +222,8 @@ def build_preview(
         personas: The user personas to include (see :func:`_persona_entries`).
         memories: The chat-memory entries to include.
         attributes: The persistent attributes to include.
+        objectives: The chat objectives to include (enabled entries only,
+            as a ``[Chat objectives]`` system block).
         author_note: The Author's Note.  Either the text (injected at
             SillyTavern's default depth 4 as a system message) or a full
             ``{'text', 'depth', 'role'}`` dict, which is what the Context
@@ -287,7 +291,7 @@ def build_preview(
         memories=memories, custom_macros=custom_macros,
         chat_template=system_prompt, extra_books=extra_books,
         token_fn=token_fn, attributes=attributes,
-        context_template=context_template,
+        context_template=context_template, objectives=objectives,
     ):
         if title == 'User Persona':
             # The pipeline folds every persona into one block; the preview
@@ -355,7 +359,7 @@ def build_preview(
         memories=memories, custom_macros=custom_macros,
         chat_template=system_prompt, extra_books=extra_books,
         token_fn=token_fn, attributes=attributes,
-        context_template=context_template,
+        context_template=context_template, objectives=objectives,
     )
     # Same guard as the block list above: on the legacy 'history'
     # placement the examples are already part of api_history and must not

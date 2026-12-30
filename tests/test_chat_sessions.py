@@ -12,10 +12,14 @@ from src.chat_sessions import (
     drop_memories_from,
     new_attribute_entry,
     new_memory_entry,
+    new_objective_entry,
     normalize_attributes,
     normalize_author_note,
     normalize_memories,
+    normalize_objectives,
     parse_attribute_updates,
+    parse_objectives_reply,
+    parse_objectives_status_reply,
     session_flags,
 )
 
@@ -377,6 +381,192 @@ class TestAttributeSessionStore:
         data = store.load_session(1, 's')
         assert data['attributes'] == []
         assert data['auto_update_attributes'] is False
+
+
+class TestObjectiveHelpers:
+    def test_new_objective_entry(self):
+        entry = new_objective_entry('  Win the duel ', source='auto')
+        assert entry['text'] == 'Win the duel'
+        assert entry['enabled'] is True
+        assert entry['source'] == 'auto'
+        assert entry['id']
+        assert entry['created_at']
+
+    def test_new_objective_entry_can_start_disabled(self):
+        entry = new_objective_entry('Hidden agenda', enabled=False)
+        assert entry['enabled'] is False
+
+    def test_new_objective_entry_can_start_completed(self):
+        entry = new_objective_entry('Already done', completed=True)
+        assert entry['completed'] is True
+
+    def test_new_objective_entry_source_defaults_manual(self):
+        # A stored None source must read back as 'manual', never 'None'.
+        assert new_objective_entry('x', source=None)['source'] == 'manual'
+
+    def test_normalize_skips_garbage(self):
+        objectives = normalize_objectives({'objectives': [
+            'nope', {'text': ''}, {'text': 'Find the map'}, None, 5,
+        ]})
+        assert [o['text'] for o in objectives] == ['Find the map']
+
+    def test_normalize_missing_key(self):
+        assert normalize_objectives({}) == []
+        assert normalize_objectives(None) == []
+        assert normalize_objectives({'objectives': 'oops'}) == []
+
+    def test_normalize_keeps_enabled_flag(self):
+        objectives = normalize_objectives({'objectives': [
+            {'text': 'A'},
+            {'text': 'B', 'enabled': False},
+        ]})
+        assert [o['enabled'] for o in objectives] == [True, False]
+
+    def test_normalize_keeps_completed_flag(self):
+        objectives = normalize_objectives({'objectives': [
+            {'text': 'A'},
+            {'text': 'B', 'completed': True},
+            {'text': 'C', 'completed': 'false'},
+            {'text': 'D', 'completed': 'nonsense'},
+        ]})
+        assert [o['completed'] for o in objectives] == [False, True, False, False]
+
+    def test_normalize_collapses_duplicates(self):
+        objectives = normalize_objectives({'objectives': [
+            {'text': 'Find the map'},
+            {'text': 'find THE MAP'},
+            {'text': 'Escape the city'},
+        ]})
+        assert [o['text'] for o in objectives] == ['Find the map', 'Escape the city']
+
+
+class TestParseObjectivesReply:
+    def test_numbered_list(self):
+        assert parse_objectives_reply('1. One\n2. Two\n3. Three') == [
+            'One', 'Two', 'Three',
+        ]
+
+    def test_bullets_and_fences(self):
+        reply = '```\n- Alpha\n* Beta\n```'
+        assert parse_objectives_reply(reply) == ['Alpha', 'Beta']
+
+    def test_strips_numbering_variants(self):
+        reply = '1) One\n2] Two\n3: Three\n- Four'
+        assert parse_objectives_reply(reply) == ['One', 'Two', 'Three', 'Four']
+
+    def test_skips_headers_and_empty_lines(self):
+        reply = 'Objectives:\n\n1. One\n\n2. Two'
+        assert parse_objectives_reply(reply) == ['One', 'Two']
+
+    def test_skips_preamble_header(self):
+        reply = 'Here are the objectives for Aria:\n1. One'
+        assert parse_objectives_reply(reply) == ['One']
+
+    def test_collapses_duplicate_lines(self):
+        reply = '1. One\n2. one\n3. ONE!'
+        assert parse_objectives_reply(reply) == ['One', 'ONE!']
+
+    def test_limit_caps_the_result(self):
+        reply = '1. A\n2. B\n3. C'
+        assert parse_objectives_reply(reply, limit=2) == ['A', 'B']
+
+    def test_empty_and_none(self):
+        assert parse_objectives_reply('') == []
+        assert parse_objectives_reply(None) == []
+        assert parse_objectives_reply('   ') == []
+
+
+class TestParseObjectivesStatusReply:
+    def test_completed_lines(self):
+        reply = 'COMPLETED: 1\nCOMPLETED: 3'
+        assert parse_objectives_status_reply(reply) == [1, 3]
+
+    def test_none_reply(self):
+        assert parse_objectives_status_reply('NONE') == []
+        assert parse_objectives_status_reply('**none**') == []
+
+    def test_marker_and_bare_number_forms(self):
+        reply = 'DONE: 2\n3.\n✓ 4'
+        assert parse_objectives_status_reply(reply) == [2, 3, 4]
+
+    def test_several_numbers_on_one_line(self):
+        assert parse_objectives_status_reply('COMPLETED: 1, 2') == [1, 2]
+
+    def test_fences_are_tolerated(self):
+        reply = '```\nCOMPLETED: 2\n```'
+        assert parse_objectives_status_reply(reply) == [2]
+
+    def test_duplicates_collapse_in_first_seen_order(self):
+        reply = 'COMPLETED: 3\nCOMPLETED: 1\n3. again'
+        assert parse_objectives_status_reply(reply) == [3, 1]
+
+    def test_prose_lines_are_ignored(self):
+        reply = (
+            'Objective 1 is nearly done but not yet complete.\n'
+            'COMPLETED: 2'
+        )
+        assert parse_objectives_status_reply(reply) == [2]
+
+    def test_empty_and_none(self):
+        assert parse_objectives_status_reply('') == []
+        assert parse_objectives_status_reply(None) == []
+        assert parse_objectives_status_reply('   ') == []
+        # A marker line without numbers reports nothing.
+        assert parse_objectives_status_reply('completed: none') == []
+
+
+class TestObjectiveSessionStore:
+    def test_objectives_roundtrip(self, tmp_path):
+        store = ChatSessionStore(tmp_path)
+        objectives = [
+            new_objective_entry('Find the lost map'),
+            new_objective_entry('Earn the captain\'s trust', enabled=False),
+        ]
+        store.save_session(1, 's', 'T', [], objectives=objectives)
+        data = store.load_session(1, 's')
+        assert [(o['text'], o['enabled']) for o in data['objectives']] == [
+            ('Find the lost map', True),
+            ("Earn the captain's trust", False),
+        ]
+
+    def test_completed_objectives_roundtrip(self, tmp_path):
+        store = ChatSessionStore(tmp_path)
+        objectives = [
+            new_objective_entry('Find the lost map', completed=True),
+            new_objective_entry('Earn the captain\'s trust'),
+        ]
+        store.save_session(1, 's', 'T', [], objectives=objectives)
+        data = store.load_session(1, 's')
+        # Completed entries survive the save/load cycle - completing an
+        # objective never removes it from the session.
+        assert [(o['text'], o['completed']) for o in data['objectives']] == [
+            ('Find the lost map', True),
+            ("Earn the captain's trust", False),
+        ]
+
+    def test_objectives_default_empty(self, tmp_path):
+        store = ChatSessionStore(tmp_path)
+        store.save_session(1, 's', 'T', [])
+        data = store.load_session(1, 's')
+        assert data['objectives'] == []
+
+    def test_none_keeps_existing_objectives(self, tmp_path):
+        store = ChatSessionStore(tmp_path)
+        store.save_session(
+            1, 's', 'T', [], objectives=[new_objective_entry('Keep this')],
+        )
+        store.save_session(1, 's', 'T', [{'role': 'user', 'content': 'hi'}])
+        data = store.load_session(1, 's')
+        assert [o['text'] for o in data['objectives']] == ['Keep this']
+
+    def test_explicit_empty_clears(self, tmp_path):
+        store = ChatSessionStore(tmp_path)
+        store.save_session(
+            1, 's', 'T', [], objectives=[new_objective_entry('Temp')],
+        )
+        store.save_session(1, 's', 'T', [], objectives=[])
+        data = store.load_session(1, 's')
+        assert data['objectives'] == []
 
 
 class TestSessionFlags:

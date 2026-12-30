@@ -62,10 +62,14 @@ from src.chat_sessions import (
     default_attributes,
     drop_memories_from,
     new_memory_entry,
+    new_objective_entry,
     normalize_attributes,
     normalize_author_note,
     normalize_memories,
+    normalize_objectives,
     parse_attribute_updates,
+    parse_objectives_reply,
+    parse_objectives_status_reply,
     session_flags,
 )
 from src.database import LibraryDatabase
@@ -87,7 +91,7 @@ from src.settings_manager import (
     save_active_sampling,
     save_test_settings,
 )
-from src.style_cues import StyleCuePicker
+from src.style_cues import StyleCuePicker, recent_reply_contrast
 from src.token_counter import count_tokens
 from src.ui.spell_check import SpellCheckTextEdit
 from src.ui.styles import ui_font_px
@@ -96,6 +100,7 @@ from src.ui.widgets.chat_image_loader import _widget_alive
 from src.ui.widgets.context_inspector_dialog import ContextInspectorDialog
 from src.ui.widgets.edit_message_dialog import TextEditDialog
 from src.ui.widgets.memory_dialog import MemoryDialog
+from src.ui.widgets.objectives_dialog import ObjectivesDialog
 from src.ui.widgets.vn_backdrop import (
     MODE_CHAT,
     MODE_STACKED,
@@ -645,6 +650,34 @@ class TestTab(QWidget):
         self._attr_char_id: int | None = None
         self._attr_session_id: str | None = None
         self._attr_quiet = True
+        # Chat objectives: goals the model pursues during the chat.  The
+        # list is per-session (persisted like memories); the
+        # auto-generate-before-first-message toggle, the default count,
+        # the auto-complete toggle and the dynamic-objectives toggle are
+        # global Test settings.
+        self._objectives: list[dict] = []
+        self._auto_generate_objectives = False
+        self._objectives_count = 3
+        self._auto_complete_objectives = False
+        self._dynamic_objectives = False
+        self._objectives_worker: _SummarizeWorker | None = None
+        self._obj_char_id: int | None = None
+        self._obj_session_id: str | None = None
+        # True when the running generation was triggered by the
+        # auto-generate path: its result must start the pending reply
+        # instead of only refreshing the dialog.
+        self._obj_auto = False
+        # True when the running generation is a dynamic top-up (new
+        # objectives replacing completed ones mid-chat).
+        self._obj_dynamic = False
+        # The per-reply status check that marks objectives completed.
+        self._obj_status_worker: _SummarizeWorker | None = None
+        self._objst_char_id: int | None = None
+        self._objst_session_id: str | None = None
+        # Ids of the objectives the running status check assessed: the
+        # reply's numbers map back onto entries by position in this list.
+        self._objst_ids: list[str] = []
+        self._objectives_dialog: ObjectivesDialog | None = None
         self._bubbles: list[MessageBubble] = []
         self._stream_bubble: MessageBubble | None = None
         self._pending_attachments: list[dict] = []
@@ -761,6 +794,30 @@ class TestTab(QWidget):
             check.setChecked(self._style_variation)
             check.blockSignals(False)
         self._refresh_vary_tooltip()
+        # Objectives: the global auto-generate toggle + the Generate
+        # button's default count.  Both live in the Test settings, so they
+        # survive app restarts and apply to every character.
+        self._auto_generate_objectives = bool(
+            settings.get('objectives_auto_generate', False),
+        )
+        try:
+            self._objectives_count = max(1, int(settings.get('objectives_count', 3)))
+        except (TypeError, ValueError):
+            self._objectives_count = 3
+        # The completion check and the dynamic top-up follow the same
+        # convention (global Test settings).
+        self._auto_complete_objectives = bool(
+            settings.get('objectives_auto_complete', False),
+        )
+        self._dynamic_objectives = bool(
+            settings.get('objectives_dynamic', False),
+        )
+        dialog = getattr(self, '_objectives_dialog', None)
+        if dialog is not None:
+            dialog.set_auto_generate(self._auto_generate_objectives)
+            dialog.set_count(self._objectives_count)
+            dialog.set_auto_complete(self._auto_complete_objectives)
+            dialog.set_dynamic(self._dynamic_objectives)
         view = settings.get('view_mode', 'chat')
         self._view_mode = view if view in ('chat', 'visual_novel') else 'chat'
 
@@ -830,6 +887,7 @@ class TestTab(QWidget):
             chat_template=self._sys_template().content,
             extra_books=self._extra_books,
             context_template=self._ctx_template(),
+            objectives=self._objectives,
         )
         if self._example_placement == 'system':
             block = self._examples_block()
@@ -890,11 +948,13 @@ class TestTab(QWidget):
         )
 
     def _style_note(self, consume: bool = False) -> str:
-        """Rotating per-reply style directive ('' = none).
+        """A coherent creative direction for this reply ('' = Vary off).
 
-        The rotation advances when *consume* is set (a generation starts);
-        without it the picker peeks, so the Context Inspector previews
-        exactly the note the next request will send.
+        The direction changes both the dramatic beat and the reply's form.
+        A lightweight analysis of the previous assistant message adds a
+        specific contrast, preventing a different cue from producing the
+        same opening/action/dialogue/question template again.  The picker
+        advances only when *consume* is set, so previews remain exact.
         """
         if not self._style_variation or self._card is None:
             return ''
@@ -902,7 +962,23 @@ class TestTab(QWidget):
         text = substitute_macros(
             cue, self._user_name, self._card.name, self._custom_macros,
         )
-        return f'Style note for this reply only: {text}'
+        parts = [f'Style note for this reply only: {text}']
+        parts.append(
+            'Use only details supported by the character, latest message and '
+            'established scene. Never contradict continuity or invent a major '
+            'event just to satisfy the direction; meaningful surprise is '
+            'better than randomness. Do not mention or explain the direction.'
+        )
+        contrast = recent_reply_contrast(self._messages)
+        if contrast:
+            parts.append(contrast)
+        if self._regen_tried:
+            parts.append(
+                'This is an alternate take on the same moment. Change the '
+                'underlying beat, point of view and structure rather than '
+                'paraphrasing an earlier attempt or swapping a few details.'
+            )
+        return '\n'.join(parts)
 
     def _refresh_vary_tooltip(self) -> None:
         """Show the directive the *next* reply will use on the Vary checkbox.
@@ -915,11 +991,12 @@ class TestTab(QWidget):
         if check is None:
             return
         text = (
-            'Rotate a small style directive into each reply (opening, '
-            'rhythm, focus) so consecutive messages do not follow the same '
-            'structure.\n'
-            'The directive for the next reply is shown here and in the '
-            'Context Inspector.'
+            'Give each reply a fresh creative direction: a different '
+            'character intention, scene beat, dialogue balance, pace and '
+            'ending, not just different wording. Directions are dealt in '
+            'shuffled cycles without repeats.\n'
+            'The next direction is shown here and in the Context Inspector; '
+            'the full prompt also contrasts the previous reply\'s structure.'
         )
         if not self._style_variation:
             text += '\nCurrently off: replies use only the base instructions.'
@@ -1017,6 +1094,18 @@ class TestTab(QWidget):
         self._memory_btn = QPushButton('Memory')
         self._memory_btn.clicked.connect(self._on_memory)
         toolbar_row.addWidget(self._memory_btn)
+        self._objectives_btn = QPushButton('Objectives')
+        self._objectives_btn.setToolTip(
+            'Goals the model pursues during this chat: add your own or '
+            'generate them from the character card.\n'
+            'They are sent as a "Chat objectives" block in the prompt.\n'
+            'The dialog can also let the model mark objectives completed '
+            'as the chat progresses (they stay in the list), and keep '
+            'generating new ones - dynamic objectives - as others finish '
+            'or the chat changes.'
+        )
+        self._objectives_btn.clicked.connect(self._on_objectives)
+        toolbar_row.addWidget(self._objectives_btn)
         self._lore_btn = QPushButton('Lorebooks')
         self._lore_btn.setToolTip(
             'Choose standalone lorebooks whose matching entries are injected '
@@ -1246,7 +1335,7 @@ class TestTab(QWidget):
             self._new_session_btn, self._sessions_btn, self._memory_btn,
             self._context_btn, self._auto_summarize_btn,
             self._impersonate_btn, self._continue_btn,
-            self._lore_btn, self._vn_btn,
+            self._lore_btn, self._vn_btn, self._objectives_btn,
         ]
         self._apply_view_mode()
 
@@ -1255,7 +1344,10 @@ class TestTab(QWidget):
             w.setEnabled(enabled)
 
     def _is_generating(self) -> bool:
-        return self._generating
+        # The objectives pre-generation counts: a reply is about to start,
+        # and starting a second one on top of it would interleave the two
+        # requests' UI state.
+        return self._generating or self._objectives_worker is not None
 
     # ---- visual novel stage ----
 
@@ -1586,6 +1678,8 @@ class TestTab(QWidget):
             self._attributes = default_attributes()
         else:
             self._attributes = normalize_attributes(data)
+        # Objectives are per-session chat data like memories.
+        self._objectives = normalize_objectives(data)
         self._author_note = normalize_author_note(data.get('author_note'))
         self._jailbreak = data.get('jailbreak') or ''
         self._persona_id = load_active_persona_id()
@@ -1596,6 +1690,8 @@ class TestTab(QWidget):
         self._sync_auto_toggle()
         self._update_memory_button()
         self._refresh_memory_dialog()
+        self._update_objectives_button()
+        self._refresh_objectives_dialog()
         self._update_prompt_buttons()
         self._at_bottom = True
         self._render_history()
@@ -1615,6 +1711,9 @@ class TestTab(QWidget):
         self._persona_id = load_active_persona_id()
         self._persona = get_persona(self._persona_id).get('text', '')
         self._vn_backdrop_file = ''
+        # A fresh chat starts with no objectives; the auto-generate path
+        # (when enabled) fills them before the first reply.
+        self._objectives = []
         self._sync_auto_toggle()
         self._update_memory_button()
         # The modeless Memory dialog still holds the *previous* session's
@@ -1623,6 +1722,9 @@ class TestTab(QWidget):
         # state-reload path refreshes the dialog; missing it here leaked
         # the old chat's memory across the New Chat action.
         self._refresh_memory_dialog()
+        # The Objectives dialog follows the same rule as the Memory one.
+        self._refresh_objectives_dialog()
+        self._update_objectives_button()
         self._update_prompt_buttons()
         if self._include_first and self._card is not None and self._card.first_mes:
                 self._messages = build_initial_messages(
@@ -2059,6 +2161,7 @@ class TestTab(QWidget):
             self._messages,
             memories=self._memories,
             attributes=self._attributes,
+            objectives=self._objectives,
             user_name=self._user_name,
             custom_macros=self._custom_macros,
             persona=self._persona,
@@ -2144,6 +2247,12 @@ class TestTab(QWidget):
         text = self._input.toPlainText().strip()
         if not text or self._current_id is None or self._is_generating():
             return
+        # The auto-generate path fills the objectives before the very
+        # first reply of a chat (Test settings toggle); afterwards the
+        # existing objectives apply and are never overwritten.
+        is_first_message = not any(
+            m.get('role') == 'user' for m in self._messages
+        )
         attachments = list(self._pending_attachments)
         self._messages = append_message(
             self._messages, 'user', text,
@@ -2158,6 +2267,17 @@ class TestTab(QWidget):
         self._regen_bump = 0
         self._append_message_tail()
         self._save_current_session()
+        if (
+            is_first_message
+            and self._auto_generate_objectives
+            and not self._enabled_objectives()
+            and self._start_objectives_generation(
+                count=self._objectives_count, auto=True,
+            )
+        ):
+            # The reply starts once the objectives land (or fail); the
+            # user message is already saved either way.
+            return
         self._start_generation()
 
     def _on_impersonate(self) -> None:
@@ -2395,6 +2515,8 @@ class TestTab(QWidget):
             self._start_summarize(self._last_exchange_text(), source='auto')
         if role == 'assistant' and self._auto_update_attributes and self._attributes:
             self._start_attribute_update(self._last_exchange_text())
+        if role == 'assistant':
+            self._maybe_check_objectives()
 
     def _append_continuation(self, text: str) -> None:
         """Extend the last assistant message with a Continue result."""
@@ -2516,6 +2638,28 @@ class TestTab(QWidget):
         ]
 
     def _on_cancel(self) -> None:
+        # The objectives pre-generation is cancelled first: its completion
+        # handler must not start the gated reply afterwards.
+        if self._objectives_worker is not None:
+            worker = self._objectives_worker
+            self._objectives_worker = None
+            self._obj_auto = False
+            self._obj_dynamic = False
+            if self._worker_is_alive(worker):
+                worker.cancel()
+                # Keep a reference until the thread really finished
+                # (a cancelled run may be a few instructions from returning).
+                self._retire_worker(worker)
+            if self._objectives_dialog is not None:
+                self._objectives_dialog.set_generating(False)
+            # Only the auto path locks the chat inputs while generating.
+            self._send_btn.setEnabled(True)
+            self._input.setEnabled(True)
+            self._cancel_btn.setEnabled(False)
+            self._attach_btn.setEnabled(True)
+            self.status_message.emit('Objective generation cancelled.', 3000)
+            self._input.setFocus()
+            return
         if not (self._generating and self._worker_is_alive(self._worker)):
             self._finish_generation()
             return
@@ -2953,6 +3097,7 @@ class TestTab(QWidget):
             personas=[self._persona] if self._persona else [],
             memories=self._memories,
             attributes=self._attributes,
+            objectives=self._objectives,
             author_note=author_note if isinstance(author_note, dict) else note_text,
             jailbreak=rendered_jailbreak,
             post_history=rendered_post_history,
@@ -3368,6 +3513,399 @@ class TestTab(QWidget):
         self._auto_update_attributes = bool(checked)
         self._save_current_session()
 
+    # ---- chat objectives ----
+
+    def _enabled_objectives(self) -> list[dict]:
+        """The objectives the next request would actually send as goals.
+
+        Completed objectives are excluded: they stay in the list (and the
+        prompt carries them under "already achieved") but are no longer
+        goals to pursue.
+        """
+        return [
+            o for o in self._objectives
+            if isinstance(o, dict)
+            and o.get('enabled', True)
+            and not o.get('completed', False)
+            and (o.get('text') or '').strip()
+        ]
+
+    def _update_objectives_button(self) -> None:
+        """Mark the toolbar button like Memory/Prompt do when set."""
+        if getattr(self, '_objectives_btn', None) is None:
+            return
+        n = len(self._enabled_objectives())
+        self._objectives_btn.setText(f'Objectives ({n})' if n else 'Objectives')
+
+    def _refresh_objectives_dialog(self) -> None:
+        if self._objectives_dialog is not None:
+            self._objectives_dialog.set_objectives(self._objectives)
+            self._objectives_dialog.set_auto_generate(self._auto_generate_objectives)
+            self._objectives_dialog.set_count(self._objectives_count)
+            self._objectives_dialog.set_auto_complete(self._auto_complete_objectives)
+            self._objectives_dialog.set_dynamic(self._dynamic_objectives)
+
+    def _on_objectives(self) -> None:
+        """Open the modeless Objectives dialog for this chat."""
+        if self._current_id is None:
+            return
+        if self._objectives_dialog is None:
+            self._objectives_dialog = ObjectivesDialog(
+                self._objectives, self._auto_generate_objectives,
+                count=self._objectives_count,
+                auto_complete=self._auto_complete_objectives,
+                dynamic=self._dynamic_objectives,
+                parent=self,
+            )
+            self._objectives_dialog.objectives_changed.connect(self._on_objectives_changed)
+            self._objectives_dialog.generate_requested.connect(self._on_generate_objectives)
+            self._objectives_dialog.auto_generate_changed.connect(
+                self._on_auto_objectives_toggled,
+            )
+            self._objectives_dialog.auto_complete_changed.connect(
+                self._on_auto_complete_objectives_toggled,
+            )
+            self._objectives_dialog.dynamic_changed.connect(
+                self._on_dynamic_objectives_toggled,
+            )
+        else:
+            self._refresh_objectives_dialog()
+        self._objectives_dialog.show()
+        self._objectives_dialog.raise_()
+        self._objectives_dialog.activateWindow()
+
+    def _on_objectives_changed(self, objectives: list) -> None:
+        self._objectives = [dict(o) for o in objectives]
+        self._save_current_session()
+        self._update_objectives_button()
+        self._update_token_label()
+
+    def _on_auto_objectives_toggled(self, checked: bool) -> None:
+        """Persist the auto-generate toggle (a global Test setting)."""
+        self._auto_generate_objectives = bool(checked)
+        settings = load_test_settings()
+        settings['objectives_auto_generate'] = self._auto_generate_objectives
+        save_test_settings(settings)
+
+    def _on_auto_complete_objectives_toggled(self, checked: bool) -> None:
+        """Persist the completion-check toggle (a global Test setting)."""
+        self._auto_complete_objectives = bool(checked)
+        settings = load_test_settings()
+        settings['objectives_auto_complete'] = self._auto_complete_objectives
+        save_test_settings(settings)
+
+    def _on_dynamic_objectives_toggled(self, checked: bool) -> None:
+        """Persist the dynamic-objectives toggle (a global Test setting)."""
+        self._dynamic_objectives = bool(checked)
+        settings = load_test_settings()
+        settings['objectives_dynamic'] = self._dynamic_objectives
+        save_test_settings(settings)
+
+    def _on_generate_objectives(self, count: int) -> None:
+        """Generate button in the Objectives dialog was pressed."""
+        if self._current_id is None:
+            return
+        if self._is_generating():
+            self.status_message.emit(
+                'A generation is already running - cancel it first.', 4000,
+            )
+            return
+        try:
+            count = max(1, int(count))
+        except (TypeError, ValueError):
+            count = 3
+        # Remember the requested count as the new default (both for the
+        # dialog's spin box and for the auto-generate path).
+        self._objectives_count = count
+        settings = load_test_settings()
+        settings['objectives_count'] = count
+        save_test_settings(settings)
+        self._start_objectives_generation(count=count, auto=False)
+
+    def _objectives_opening_text(self) -> str:
+        """The user's first message, for grounding generated objectives.
+
+        The auto-generate path runs right after the first user message is
+        appended; manual generation may run before any message exists (the
+        card alone is enough context then).
+        """
+        for m in self._messages:
+            if m.get('role') == 'user':
+                return str(m.get('content') or '').strip()
+        return ''
+
+    def _start_objectives_generation(
+        self,
+        count: int,
+        auto: bool,
+        dynamic: bool = False,
+        context: str = '',
+        existing: list[str] | None = None,
+    ) -> bool:
+        """Ask the model for *count* objectives.  Returns True when started.
+
+        *auto* marks the before-first-reply path: its completion handler
+        starts the pending chat generation instead of only refreshing the
+        dialog, and failures fall through to the reply rather than
+        blocking the chat.  *dynamic* marks the top-up path that refills
+        the list mid-chat; *context* / *existing* ground those new
+        objectives in the conversation and the goals the chat already has.
+        """
+        if self._objectives_worker is not None or self._card is None:
+            return False
+        from src.ai_prompts import build_objectives_prompts
+        system, user = build_objectives_prompts(
+            self._card, count, opening=self._objectives_opening_text(),
+            existing=existing, context=context,
+        )
+        # Numbered one-per-line list: parse-friendly sampling.
+        client = AIClient(for_structured_output(self._effective_preset()))
+        # Identity tag: if the user switches cards while the request is in
+        # flight, the result must not be filed into the new card's session.
+        self._obj_char_id = self._current_id
+        self._obj_session_id = self._session_id
+        self._obj_auto = auto
+        self._obj_dynamic = dynamic
+        if auto:
+            # The reply is about to start: lock the chat inputs the way
+            # _start_generation does, so nothing else can begin meanwhile.
+            self._send_btn.setEnabled(False)
+            self._cancel_btn.setEnabled(True)
+            self._input.setEnabled(False)
+            self._attach_btn.setEnabled(False)
+        if self._objectives_dialog is not None:
+            self._objectives_dialog.set_generating(True)
+        self._objectives_worker = _SummarizeWorker(client, system, user, self)
+        self._objectives_worker.completed.connect(self._on_objectives_generated)
+        self._objectives_worker.error.connect(self._on_objectives_error)
+        # Cleanup on the built-in signal so cancelled runs are still deleted.
+        self._objectives_worker.finished.connect(self._objectives_worker.deleteLater)
+        self._objectives_worker.start()
+        return True
+
+    def _store_generated_objectives(self, lines: list[str], source: str) -> int:
+        """Append parsed objective lines to the chat's list.  Returns count."""
+        added = 0
+        existing = {
+            str(o.get('text') or '').strip().casefold()
+            for o in self._objectives if isinstance(o, dict)
+        }
+        for text in lines:
+            if text.strip().casefold() in existing:
+                continue
+            existing.add(text.strip().casefold())
+            self._objectives.append(new_objective_entry(text, source=source))
+            added += 1
+        if added:
+            self._save_current_session()
+            self._update_objectives_button()
+            self._refresh_objectives_dialog()
+            self._update_token_label()
+        return added
+
+    @pyqtSlot(str)
+    def _on_objectives_generated(self, reply: str) -> None:
+        worker = self._objectives_worker
+        self._retire_worker(worker)
+        self._objectives_worker = None
+        auto = self._obj_auto
+        dynamic = self._obj_dynamic
+        self._obj_auto = False
+        self._obj_dynamic = False
+        if self._objectives_dialog is not None:
+            self._objectives_dialog.set_generating(False)
+        if (self._obj_char_id != self._current_id
+                or self._obj_session_id != self._session_id):
+            logger.info("Discarding stale objectives result for card %s", self._obj_char_id)
+            return
+        source = 'auto' if auto else ('dynamic' if dynamic else 'generated')
+        added = self._store_generated_objectives(
+            parse_objectives_reply(reply), source=source,
+        )
+        if auto:
+            # The reply this objectives run was gating can start now.  A
+            # failure to produce objectives must not block the chat.
+            self._start_generation()
+            if added:
+                self.status_message.emit(
+                    f'Generated {added} objective(s) before the reply.', 4000,
+                )
+        elif dynamic:
+            if added:
+                self.status_message.emit(
+                    f'Generated {added} new objective(s) as the chat moved on.',
+                    4000,
+                )
+        elif added:
+            self.status_message.emit(f'Generated {added} objective(s).', 4000)
+        else:
+            self.status_message.emit('No objectives found in the reply.', 4000)
+
+    @pyqtSlot(str)
+    def _on_objectives_error(self, error: str) -> None:
+        worker = self._objectives_worker
+        self._retire_worker(worker)
+        self._objectives_worker = None
+        auto = self._obj_auto
+        self._obj_auto = False
+        self._obj_dynamic = False
+        if self._objectives_dialog is not None:
+            self._objectives_dialog.set_generating(False)
+        if (self._obj_char_id != self._current_id
+                or self._obj_session_id != self._session_id):
+            logger.info("Discarding stale objectives error for card %s", self._obj_char_id)
+            return
+        short = error.splitlines()[0] if error else 'Unknown error'
+        if auto:
+            # Reply without objectives instead of stalling the chat.
+            logger.warning("Objective generation failed: %s", short)
+            self.status_message.emit(
+                'Objective generation failed - replying without them.', 5000,
+            )
+            self._start_generation()
+            return
+        QMessageBox.critical(self, 'Objective Generation Error', short)
+
+    # ---- objectives completion check (per reply) ----
+
+    def _maybe_check_objectives(self) -> None:
+        """After a reply: let the model mark finished objectives.
+
+        Runs when the completion check or dynamic objectives is on.  With
+        active objectives present, one extra request asks the model which
+        of them the story has achieved; with none left, dynamic mode tops
+        the list back up right away.
+        """
+        if not (self._auto_complete_objectives or self._dynamic_objectives):
+            return
+        if self._enabled_objectives():
+            self._start_objectives_check(self._recent_conversation_text())
+        elif self._dynamic_objectives:
+            self._maybe_top_up_objectives()
+
+    def _start_objectives_check(self, conversation: str) -> bool:
+        """Ask which active objectives the story achieved.  True when started.
+
+        Runs as a side worker after a reply (like the attribute update):
+        a failure or cancel never stalls the chat - the next reply simply
+        checks again.
+        """
+        if self._obj_status_worker is not None or self._card is None:
+            return False
+        active = self._enabled_objectives()
+        if not active or not (conversation or '').strip():
+            return False
+        from src.ai_prompts import build_objectives_status_prompts
+        system, user = build_objectives_status_prompts(active, conversation)
+        # ``COMPLETED: n`` lines / NONE: parse-friendly sampling.
+        client = AIClient(for_structured_output(self._effective_preset()))
+        # Identity tag: if the user switches cards while the request is in
+        # flight, the result must not be filed into the new card's session.
+        self._objst_char_id = self._current_id
+        self._objst_session_id = self._session_id
+        # The reply's numbers map onto this list, so objectives edited
+        # while the request is in flight cannot misfile a completion.
+        self._objst_ids = [str(o.get('id') or '') for o in active]
+        self._obj_status_worker = _SummarizeWorker(client, system, user, self)
+        self._obj_status_worker.completed.connect(self._on_objectives_status)
+        self._obj_status_worker.error.connect(self._on_objectives_status_error)
+        # Cleanup on the built-in signal so cancelled runs are still deleted.
+        self._obj_status_worker.finished.connect(self._obj_status_worker.deleteLater)
+        self._obj_status_worker.start()
+        return True
+
+    @pyqtSlot(str)
+    def _on_objectives_status(self, reply: str) -> None:
+        worker = self._obj_status_worker
+        self._retire_worker(worker)
+        self._obj_status_worker = None
+        if (self._objst_char_id != self._current_id
+                or self._objst_session_id != self._session_id):
+            logger.info(
+                "Discarding stale objectives status for card %s",
+                self._objst_char_id,
+            )
+            return
+        ids = list(self._objst_ids)
+        done_ids = {
+            ids[n - 1] for n in parse_objectives_status_reply(reply)
+            if 1 <= n <= len(ids) and ids[n - 1]
+        }
+        changed = 0
+        for o in self._objectives:
+            if (
+                isinstance(o, dict)
+                and o.get('id') in done_ids
+                and not o.get('completed', False)
+            ):
+                o['completed'] = True
+                changed += 1
+        if changed:
+            self._save_current_session()
+            self._update_objectives_button()
+            self._refresh_objectives_dialog()
+            self._update_token_label()
+            self.status_message.emit(
+                f'{changed} objective(s) completed - they stay in the list.',
+                4000,
+            )
+        if self._dynamic_objectives:
+            self._maybe_top_up_objectives()
+
+    @pyqtSlot(str)
+    def _on_objectives_status_error(self, error: str) -> None:
+        worker = self._obj_status_worker
+        self._retire_worker(worker)
+        self._obj_status_worker = None
+        # The check retries after the next reply anyway; a failure must
+        # never stall the chat.
+        logger.warning(
+            "Objectives status check failed: %s",
+            error.splitlines()[0] if error else error,
+        )
+        if self._dynamic_objectives:
+            self._maybe_top_up_objectives()
+
+    def _maybe_top_up_objectives(self) -> None:
+        """Dynamic mode: refill the active list when it shrank below target.
+
+        The new objectives are grounded in the character card, the goals
+        the chat already has (so nothing is restated) and the recent
+        conversation - so they follow the chat as it changes.
+        """
+        if not self._dynamic_objectives:
+            return
+        shortfall = self._objectives_count - len(self._enabled_objectives())
+        if shortfall <= 0:
+            return
+        self._start_objectives_generation(
+            count=shortfall, auto=False, dynamic=True,
+            context=self._recent_conversation_text(),
+            existing=self._objective_existing_lines(),
+        )
+
+    def _objective_existing_lines(self) -> list[str]:
+        """Every objective's text (completed ones flagged) for prompts."""
+        lines: list[str] = []
+        for o in self._objectives:
+            if not isinstance(o, dict):
+                continue
+            text = (o.get('text') or '').strip()
+            if not text:
+                continue
+            lines.append(f'{text} (completed)' if o.get('completed') else text)
+        return lines
+
+    def _recent_conversation_text(
+        self, max_messages: int = 10, max_chars: int = 4000,
+    ) -> str:
+        """The last few messages as ``Name: text`` lines, for objective prompts."""
+        msgs = self._messages[-max_messages:] if max_messages > 0 else []
+        text = self._conversation_text(msgs).strip()
+        if len(text) > max_chars:
+            text = '...' + text[-max_chars:]
+        return text
+
     # ---- export ----
 
     def _on_export_session(self, session_id: str, parent: QWidget | None = None) -> None:
@@ -3402,6 +3940,7 @@ class TestTab(QWidget):
                     'auto_summarize': bool(data.get('auto_summarize', False)),
                     'attributes': normalize_attributes(data),
                     'auto_update_attributes': bool(data.get('auto_update_attributes', False)),
+                    'objectives': normalize_objectives(data),
                     'author_note': author_note,
                     'jailbreak': jailbreak,
                     'messages': messages,
@@ -3512,6 +4051,7 @@ class TestTab(QWidget):
             jailbreak=self._jailbreak,
             persona_id=self._persona_id,
             vn_backdrop=self._vn_backdrop_file or '',
+            objectives=self._objectives,
         )
 
     def refresh_font_size(self) -> None:
@@ -3560,7 +4100,10 @@ class TestTab(QWidget):
         # A parked expression classification must not fire after the tab
         # starts shutting down.
         self._expr_pending = None
-        for worker in (self._summarize_worker, self._attr_worker, self._expr_worker):
+        for worker in (
+            self._summarize_worker, self._attr_worker, self._expr_worker,
+            self._objectives_worker, self._obj_status_worker,
+        ):
             if not self._worker_is_alive(worker):
                 continue
             try:

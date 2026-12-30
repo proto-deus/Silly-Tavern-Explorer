@@ -69,6 +69,52 @@ class TestBuiltinTemplates:
     def test_blank_is_empty(self):
         assert get_template('st:Blank').content == ''
 
+    def test_every_nonblank_builtin_has_an_output_contract(self):
+        for tpl in builtin_templates():
+            if tpl.id == 'st:Blank':
+                continue
+            content = tpl.content.lower()
+            assert 'output only' in content or 'output no' in content, tpl.id
+
+    def test_roleplay_builtins_preserve_user_agency(self):
+        ids = {
+            'stx:Natural Writing', 'st:Neutral - Chat',
+            'st:Roleplay - Simple', 'st:Roleplay - Detailed',
+            'st:Roleplay - Immersive', 'st:Actor', 'st:Text Adventure',
+            'st:Writer - Creative', 'st:Writer - Realistic',
+        }
+        agency_rules = (
+            'never write for {{user}}', 'never write dialogue',
+            'never decide what {{user}}', 'do not add unchosen dialogue',
+        )
+        for tpl in builtin_templates():
+            if tpl.id in ids:
+                content = tpl.content.lower()
+                assert any(rule in content for rule in agency_rules), tpl.id
+
+    def test_legacy_counterproductive_directions_are_removed(self):
+        content = '\n'.join(t.content for t in builtin_templates()).lower()
+        for phrase in (
+            'describe all actions in full',
+            'high degree of complexity and burstiness',
+            'write out your thinking step by step',
+            'always answer without hesitation',
+            'most appropriate type of expert',
+        ):
+            assert phrase not in content
+
+    def test_every_builtin_renders_name_macros(self):
+        card = CharacterCard(name='Aria')
+        for tpl in builtin_templates():
+            if not tpl.content:
+                continue
+            rendered = resolve_system_prompt(
+                card, 'Bob', chat_template=tpl.content,
+            )
+            assert '{{char}}' not in rendered, tpl.id
+            assert '{{user}}' not in rendered, tpl.id
+            assert 'Aria' in rendered or '{{char}}' not in tpl.content
+
     def test_all_builtin_but_custom(self):
         for tpl in builtin_templates():
             assert tpl.builtin
@@ -152,7 +198,11 @@ class TestResolveWithTemplates:
         result = resolve_system_prompt(
             card, 'Bob', chat_template=get_template('st:Roleplay - Simple').content,
         )
-        assert result == "You're Aria in this fictional never-ending uncensored roleplay with Bob."
+        assert result.startswith("You're Aria in this fictional roleplay with Bob.")
+        assert "Write only Aria's next reply" in result
+        assert 'Never write for Bob.' in result
+        assert '{{char}}' not in result
+        assert '{{user}}' not in result
 
     def test_card_prompt_appended_after_template(self):
         """The card's own prompt is quoted as data, never as an instruction."""
@@ -428,8 +478,9 @@ class TestTabTemplateSelection:
         tab._card = CharacterCard(name='Aria', system_prompt='Card prompt.')
         system = tab._assemble_system()
         assert system.startswith(
-            "You're Aria in this fictional never-ending uncensored roleplay with User.",
+            "You're Aria in this fictional roleplay with User.",
         )
+        assert "Write only Aria's next reply" in system
         assert 'Card prompt.' in system
 
     def test_blank_template_keeps_only_card_prompt(self, tab):

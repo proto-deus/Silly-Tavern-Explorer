@@ -7,6 +7,7 @@ from src import ai_prompts
 from src.ai_prompts import (
     DEFAULT_CHARACTER_SYSTEM,
     DEFAULT_MISSING_TAGS_SYSTEM,
+    DEFAULT_OBJECTIVES_SYSTEM,
     DEFAULT_SUMMARY_SYSTEM,
     DEFAULT_TAGS_SYSTEM,
     DEFAULT_TAGS_USER,
@@ -15,6 +16,8 @@ from src.ai_prompts import (
     build_chat_system,
     build_memory_summary_prompts,
     build_missing_tags_prompts,
+    build_objectives_prompts,
+    build_objectives_status_prompts,
     build_summary_prompts,
     build_tags_prompts,
     default_prompt,
@@ -256,6 +259,153 @@ class TestBuildMemorySummaryPrompts:
         }
         _system, user = build_memory_summary_prompts('', templates)
         assert user == '[]'
+
+
+class TestBuildObjectivesPrompts:
+    def test_defaults(self):
+        from src.ai_prompts import CARD_DATA_GUARD
+        with patch('src.ai_prompts.load_prompt') as mock_load:
+            mock_load.side_effect = lambda k: default_prompt(k)
+            system, user = build_objectives_prompts(_sample_card(), 5)
+        # The card fields are quoted into the prompt, so the untrusted-data
+        # rule rides along.
+        assert system == f'{ai_prompts.DEFAULT_OBJECTIVES_SYSTEM}\n\n{CARD_DATA_GUARD}'
+        assert 'Name: Aria' in user
+        assert 'An elven mage.' in user
+        assert 'Hello there!' in user
+        assert 'Write exactly 5 objectives' in user
+        # No opening message: the card alone is the context.
+        assert "opening message" not in user
+
+    def test_opening_message_included(self):
+        from src.ai_prompts import CARD_DATA_GUARD
+        system, user = build_objectives_prompts(
+            _sample_card(), 3, opening='Let us find the archives.',
+            templates={
+                'objectives_system': 'SYS',
+                'objectives_user': '{opening}|{count}',
+            },
+        )
+        # A user-replaced system template still carries the untrusted-data
+        # rule, like every prompt that quotes card fields.
+        assert system == f'SYS\n\n{CARD_DATA_GUARD}'
+        assert user == "The user's opening message:\nLet us find the archives.\n\n|3"
+
+    def test_count_clamped_to_at_least_one(self):
+        _system, user = build_objectives_prompts(
+            _sample_card(), 0, templates={
+                'objectives_system': 'SYS',
+                'objectives_user': '{count}',
+            },
+        )
+        assert user == '1'
+
+    def test_bad_count_falls_back(self):
+        _system, user = build_objectives_prompts(
+            _sample_card(), 'lots', templates={
+                'objectives_system': 'SYS',
+                'objectives_user': '{count}',
+            },
+        )
+        assert user == '1'
+
+    def test_existing_objectives_are_listed(self):
+        _system, user = build_objectives_prompts(
+            _sample_card(), 2, existing=['Find the map', 'Earn trust'],
+            templates={
+                'objectives_system': 'SYS',
+                'objectives_user': '{existing}|{count}',
+            },
+        )
+        assert user == (
+            'Objectives already in this chat (do not repeat or restate '
+            'them):\n1. Find the map\n2. Earn trust\n\n|2'
+        )
+
+    def test_recent_conversation_is_included(self):
+        _system, user = build_objectives_prompts(
+            _sample_card(), 2, context='Aria: Welcome.',
+            templates={
+                'objectives_system': 'SYS',
+                'objectives_user': '{context}|{count}',
+            },
+        )
+        assert user == 'Recent conversation:\nAria: Welcome.\n\n|2'
+
+    def test_omitted_existing_and_context_leave_no_text(self):
+        _system, user = build_objectives_prompts(
+            _sample_card(), 2, templates={
+                'objectives_system': 'SYS',
+                'objectives_user': '[{existing}][{context}]{count}',
+            },
+        )
+        assert user == '[][]2'
+
+    def test_placeholders_declared(self):
+        from src.ai_prompts import PLACEHOLDERS
+        assert PLACEHOLDERS['objectives_user'] == (
+            'name', 'description', 'personality', 'scenario', 'first_mes',
+            'count', 'opening', 'existing', 'context',
+        )
+
+    def test_default_user_template_has_no_unknown_placeholders(self):
+        assert ai_prompts.unknown_placeholders(
+            'objectives_user', ai_prompts.DEFAULT_OBJECTIVES_USER,
+        ) == []
+
+
+class TestBuildObjectivesStatusPrompts:
+    def test_defaults(self):
+        with patch('src.ai_prompts.load_prompt') as mock_load:
+            mock_load.side_effect = lambda k: default_prompt(k)
+            system, user = build_objectives_status_prompts(
+                [{'text': 'Win the duel'}, {'text': 'Earn trust'}],
+                'Aria: The duel is won.',
+            )
+        assert system == ai_prompts.DEFAULT_OBJECTIVES_STATUS_SYSTEM
+        assert '1. Win the duel' in user
+        assert '2. Earn trust' in user
+        assert 'The duel is won.' in user
+        assert 'Which objectives are completed?' in user
+
+    def test_disabled_and_blank_entries_are_skipped(self):
+        _system, user = build_objectives_status_prompts(
+            [
+                {'text': 'Win the duel'},
+                {'text': ''},
+                {'text': 'Earn trust', 'enabled': False},
+            ],
+            'text',
+            templates={
+                'objectives_status_system': 'SYS',
+                'objectives_status_user': '{objectives}',
+            },
+        )
+        assert user == '1. Win the duel'
+
+    def test_no_objectives_renders_placeholder(self):
+        _system, user = build_objectives_status_prompts([], 'text', templates={
+            'objectives_status_system': 'SYS',
+            'objectives_status_user': '[{objectives}]',
+        })
+        assert user == '[(none)]'
+
+    def test_placeholders_declared(self):
+        from src.ai_prompts import PLACEHOLDERS
+        assert PLACEHOLDERS['objectives_status_user'] == (
+            'objectives', 'conversation',
+        )
+        assert PLACEHOLDERS['objectives_status_system'] == ()
+
+    def test_default_templates_have_no_unknown_placeholders(self):
+        assert ai_prompts.unknown_placeholders(
+            'objectives_status_user',
+            ai_prompts.DEFAULT_OBJECTIVES_STATUS_USER,
+        ) == []
+        assert ai_prompts.unknown_placeholders(
+            'objectives_status_system',
+            ai_prompts.DEFAULT_OBJECTIVES_STATUS_SYSTEM,
+        ) == []
 
 
 class TestBuildAttributeUpdatePrompts:

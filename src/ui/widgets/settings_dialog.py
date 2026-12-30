@@ -1072,6 +1072,8 @@ class _PromptsPanel(QWidget):
                 ('Memory', ['memory_summary_system', 'memory_summary_user']),
                 ('Attributes', ['attribute_update_system', 'attribute_update_user']),
                 ('Expression', ['expression_classify_system', 'expression_classify_user']),
+                ('Objectives', ['objectives_system', 'objectives_user']),
+                ('Objectives Status', ['objectives_status_system', 'objectives_status_user']),
             ],
             [
                 ('Lorebook', ['lorebook_system', 'lorebook_user']),
@@ -1292,12 +1294,13 @@ class _TestPanel(QWidget):
         placement_row.addWidget(self._example_placement, 1)
         options_layout.addLayout(placement_row)
 
-        self._style_variation = QCheckBox('Vary reply style each turn')
+        self._style_variation = QCheckBox('Vary creative direction each turn')
         self._style_variation.setChecked(bool(settings.get('style_variation', True)))
         self._style_variation.setToolTip(
-            'Rotate a small style directive into each reply (opening, '
-            'rhythm, focus) so consecutive messages do not follow the same '
-            'structure.\n'
+            'Deal a fresh character intention, scene beat and reply shape '
+            'for each generation, without repeating a direction until the '
+            'whole pool has been used. The prompt also contrasts the '
+            'previous reply\'s length, opening, paragraphs and ending.\n'
             'The Test tab shows a Vary toggle for quick switching.'
         )
         options_layout.addWidget(self._style_variation)

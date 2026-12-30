@@ -299,6 +299,7 @@ class ChatSessionStore:
         attributes: list[dict] | None = None,
         auto_update_attributes: bool | None = None,
         vn_backdrop: str | None = None,
+        objectives: list[dict] | None = None,
     ) -> None:
         """Write a session, preserving its original ``created_at``.
 
@@ -307,9 +308,9 @@ class ChatSessionStore:
         follows the same convention so the flag can be turned off explicitly
         without also wiping the memory list.  ``author_note`` / ``jailbreak`` /
         ``persona_id`` / ``system_template`` / ``context_template`` /
-        ``attributes`` / ``auto_update_attributes`` / ``vn_backdrop`` are
-        likewise kept unchanged when ``None``, so callers that don't manage
-        them (import paths, older code) can't wipe them.
+        ``attributes`` / ``auto_update_attributes`` / ``vn_backdrop`` /
+        ``objectives`` are likewise kept unchanged when ``None``, so callers
+        that don't manage them (import paths, older code) can't wipe them.
         """
         path = self._path(char_id, session_id)
         created_at = None
@@ -343,6 +344,8 @@ class ChatSessionStore:
                 attributes = normalize_attributes(existing)
             if vn_backdrop is None:
                 vn_backdrop = str(existing.get('vn_backdrop') or '')
+            if objectives is None:
+                objectives = normalize_objectives(existing)
         now = datetime.now().isoformat(timespec='seconds')
         data = {
             'id': session_id,
@@ -365,6 +368,10 @@ class ChatSessionStore:
             'system_template': system_template or '',
             'context_template': context_template or '',
             'vn_backdrop': vn_backdrop or '',
+            'objectives': [
+                c for c in (_clean_objective(o) for o in (objectives or []))
+                if c is not None
+            ],
             'created_at': created_at or now,
             'updated_at': now,
         }
@@ -708,4 +715,163 @@ def apply_attribute_updates(attributes: list[dict], updates: dict[str, str]) -> 
             entry['value'] = value
             entry['updated_at'] = now
         result.append(entry)
+    return result
+
+
+# ---- chat objectives (goals the model pursues during the chat) ----
+
+#: Numbering / bullets an LLM tends to put in front of objective lines.
+_OBJECTIVE_PREFIX_RE = re.compile(
+    r'^\s*(?:\d+\s*[.)\]:-]|[-*•·▪‣>])\s*', re.UNICODE,
+)
+
+
+def new_objective_entry(
+    text: str,
+    enabled: bool = True,
+    source: str = 'manual',
+    completed: bool = False,
+) -> dict:
+    """Build a dict for one chat objective.
+
+    ``completed`` marks a goal the story has already achieved: the entry
+    stays in the list (and the session file) but is no longer sent to the
+    model as an active goal.
+    """
+    return {
+        'id': uuid.uuid4().hex,
+        'text': str(text or '').strip(),
+        'enabled': coerce_bool(enabled, True),
+        'source': _memory_source(source),
+        'completed': coerce_bool(completed, False),
+        'created_at': datetime.now().isoformat(timespec='seconds'),
+    }
+
+
+def _clean_objective(o) -> dict | None:
+    """Return a cleaned copy of an objective entry, or None for garbage."""
+    if not isinstance(o, dict):
+        return None
+    text = o.get('text')
+    text = text if isinstance(text, str) else str(text or '')
+    if not text.strip():
+        return None
+    return {
+        'id': str(o.get('id') or uuid.uuid4().hex),
+        'text': text.strip(),
+        'enabled': coerce_bool(o.get('enabled'), True),
+        'source': _memory_source(o.get('source')),
+        'completed': coerce_bool(o.get('completed'), False),
+        'created_at': str(o.get('created_at', '') or ''),
+    }
+
+
+def normalize_objectives(data: dict | None) -> list[dict]:
+    """Return the objective list stored in session *data*.
+
+    Handles on-disk data that may have been hand-edited or written by an
+    older build: malformed entries are skipped.  Pure function.
+    """
+    if not isinstance(data, dict):
+        return []
+    raw = data.get('objectives')
+    if not isinstance(raw, list):
+        return []
+    cleaned = [entry for entry in (_clean_objective(o) for o in raw) if entry]
+    # A hand-edited file may repeat the same goal; duplicates collapse to
+    # their first occurrence (case-insensitive, like attribute names).
+    seen: set[str] = set()
+    result: list[dict] = []
+    for entry in cleaned:
+        key = entry['text'].casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(entry)
+    return result
+
+
+def parse_objectives_reply(text: str, limit: int | None = None) -> list[str]:
+    """Parse an objectives-generation LLM reply into objective strings.
+
+    Expected format is one objective per line, numbered or bulleted; a
+    markdown fence around the list is tolerated, list headers (lines ending
+    in ``:``) are skipped, numbering/bullet prefixes are stripped, and
+    duplicate lines collapse to their first occurrence.  Pure function.
+    """
+    body = (text or '').strip()
+    if not body:
+        return []
+    if body.startswith('```'):
+        body = re.sub(r'^```[A-Za-z0-9_-]*\s*', '', body)
+        body = re.sub(r'\s*```$', '', body)
+        body = body.strip()
+    seen: set[str] = set()
+    result: list[str] = []
+    for line in body.splitlines():
+        line = _OBJECTIVE_PREFIX_RE.sub('', line.strip()).strip()
+        if not line or line.endswith(':'):
+            # Empty line or a list header such as "Objectives:".
+            continue
+        key = line.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(line)
+        if limit is not None and limit > 0 and len(result) >= limit:
+            break
+    return result
+
+
+#: The "nothing achieved" reply of an objectives status check.
+_NONE_RE = re.compile(r'^\s*\**\s*none\b', re.IGNORECASE)
+
+#: Marker words a completion report line may start with.
+_DONE_MARKERS = (
+    'completed', 'complete', 'done', 'finished', 'achieved',
+    '✓', '✔', '☑', '✅',
+)
+
+
+def parse_objectives_status_reply(text: str) -> list[int]:
+    """Parse an objectives status-check reply into 1-based objective numbers.
+
+    Expected format is one ``COMPLETED: <number>`` line per achieved
+    objective, or a ``NONE`` reply when nothing is done yet.  The parser is
+    tolerant - ``DONE: 3``, ``3.`` or a bare number all work, and several
+    numbers on one line are all collected - but only report-shaped lines
+    count: a prose line that merely mentions a number ("Objective 1 is
+    close") is ignored.  A markdown fence around the reply is tolerated.
+    Numbers are deduplicated in first-seen order and never range-checked
+    here (the caller knows the list size).  Pure function.
+    """
+    body = (text or '').strip()
+    if not body:
+        return []
+    if body.startswith('```'):
+        body = re.sub(r'^```[A-Za-z0-9_-]*\s*', '', body)
+        body = re.sub(r'\s*```$', '', body)
+        body = body.strip()
+    if _NONE_RE.match(body):
+        return []
+    seen: set[int] = set()
+    result: list[int] = []
+    for raw in body.splitlines():
+        # Bullets are stripped, digits are not (a bare "2." is a valid
+        # completion report).
+        line = raw.strip().lstrip('-*•·>‣_').strip()
+        if not line:
+            continue
+        low = line.casefold()
+        if not (
+            low.startswith(_DONE_MARKERS)
+            or re.fullmatch(r'[\d\s,.;:)\]–—-]+', line)
+        ):
+            # Commentary, not a completion report.
+            continue
+        for match in re.finditer(r'\d+', line):
+            n = int(match.group())
+            if n not in seen:
+                seen.add(n)
+                result.append(n)
     return result

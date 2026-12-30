@@ -539,6 +539,17 @@ DEFAULT_TEST_SETTINGS: dict = {
     # the trailing instructions so consecutive replies do not follow the
     # same structure.
     'style_variation': True,
+    # Chat objectives: generate goals for the model to pursue before the
+    # first reply of a new chat (one extra LLM request), and how many
+    # objectives the Generate button asks for by default.
+    'objectives_auto_generate': False,
+    'objectives_count': 3,
+    # After each reply, one extra request asks the model which active
+    # objectives the story has achieved (they stay in the list, marked
+    # completed); with dynamic objectives on, further objectives are
+    # generated to keep the list moving with the chat.
+    'objectives_auto_complete': False,
+    'objectives_dynamic': False,
     # Test-tab presentation: 'chat' is the classic scrolling conversation,
     # 'visual_novel' puts a gallery backdrop behind a smaller chat window.
     'view_mode': 'chat',

@@ -3,6 +3,8 @@ __pycache__/
 .pytest_cache/
 *.egg-info/
 dist/
+dist-linux/
+build-linux/
 build/
 *.spec
 !build.spec
@@ -13,3 +15,5 @@ venv/
 .ruff_cache/
 changes.txt
 .text/
+scripts/
+dockerfile.linux

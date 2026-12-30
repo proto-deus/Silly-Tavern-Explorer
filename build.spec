@@ -10,8 +10,9 @@
 # The spec bundles:
 #   - every src.* submodule (many are imported lazily inside functions, so
 #     static analysis alone would miss them — collect_submodules is safe);
-#   - the tiktoken_ext BPE loader so token counting works in frozen mode;
-#   - any cached tiktoken .tiktoken BPE files so counting works offline;
+#   - the tiktoken BPE loader so token counting works in frozen mode;
+#   - any cached tiktoken BPE vocab files (hash-named, in the data-gym
+#     cache) so counting works offline;
 #   - the symspellpy frequency dictionary so spell checking works offline;
 #   - the application icon.
 
@@ -56,7 +57,9 @@ _candidates = (
 )
 for _cache in _candidates:
     if _cache.is_dir():
-        _tiktoken_files = sorted(_cache.glob('*.tiktoken'))
+        # tiktoken names cache files by the SHA-1 hash of their download URL
+        # (no file extension), so glob everything rather than '*.tiktoken'.
+        _tiktoken_files = sorted(f for f in _cache.iterdir() if f.is_file())
         break
 
 if _tiktoken_files:

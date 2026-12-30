@@ -168,6 +168,88 @@ class TestSystemPromptBlocks:
         attr_text = dict(blocks)['Persistent Attributes']
         assert attr_text == '[Persistent attributes]\nSetting: docks'
 
+    def test_objectives_after_memory(self):
+        card = _card()
+        blocks = system_prompt_blocks(
+            card, [], memories=[{'content': 'Met a dragon.'}],
+            objectives=[{'text': 'Find the lost map'}],
+            chat_template='Main', token_fn=_len_tokens,
+        )
+        assert _titles(blocks) == ['System Prompt', 'Chat Memory', 'Chat Objectives']
+
+    def test_objectives_block_format(self):
+        card = _card()
+        blocks = system_prompt_blocks(
+            card, [],
+            objectives=[
+                {'text': 'Find the lost map'},
+                {'text': 'Earn the captain\'s trust'},
+            ],
+            chat_template='Main', token_fn=_len_tokens,
+        )
+        obj_text = dict(blocks)['Chat Objectives']
+        assert obj_text == (
+            '[Chat objectives]\n'
+            'Pursue these goals during the chat. Work them into the scene '
+            'naturally across replies; never announce, list or mention them '
+            'outright:\n'
+            "1. Find the lost map\n2. Earn the captain's trust"
+        )
+
+    def test_objectives_skipped_when_empty_or_disabled(self):
+        card = _card()
+        blocks = system_prompt_blocks(
+            card, [],
+            objectives=[{'text': ''}, {'text': 'Hidden', 'enabled': False}],
+            chat_template='Main', token_fn=_len_tokens,
+        )
+        assert 'Chat Objectives' not in _titles(blocks)
+
+    def test_completed_objectives_move_to_an_achieved_section(self):
+        card = _card()
+        blocks = system_prompt_blocks(
+            card, [],
+            objectives=[
+                {'text': 'Find the lost map', 'completed': True},
+                {'text': 'Earn the captain\'s trust'},
+            ],
+            chat_template='Main', token_fn=_len_tokens,
+        )
+        obj_text = dict(blocks)['Chat Objectives']
+        # Only the active goal is numbered as something to pursue.
+        assert obj_text == (
+            '[Chat objectives]\n'
+            'Pursue these goals during the chat. Work them into the scene '
+            'naturally across replies; never announce, list or mention them '
+            'outright:\n'
+            "1. Earn the captain's trust\n\n"
+            'These goals are already achieved - do not re-pursue or repeat '
+            'them; let them shape what happens next:\n'
+            '- Find the lost map'
+        )
+
+    def test_only_completed_objectives_leave_no_pursue_section(self):
+        card = _card()
+        blocks = system_prompt_blocks(
+            card, [],
+            objectives=[{'text': 'Find the lost map', 'completed': True}],
+            chat_template='Main', token_fn=_len_tokens,
+        )
+        obj_text = dict(blocks)['Chat Objectives']
+        assert 'Pursue these goals' not in obj_text
+        assert 'already achieved' in obj_text
+        assert 'Find the lost map' in obj_text
+
+    def test_objective_text_resolves_char_macros(self):
+        card = _card()
+        blocks = system_prompt_blocks(
+            card, [],
+            objectives=[{'text': '{{char}} wants the map'}],
+            user_name='Bob', chat_template='Main', token_fn=_len_tokens,
+        )
+        obj_text = dict(blocks)['Chat Objectives']
+        assert 'Hero wants the map' in obj_text
+
     def test_depth_entries_not_in_system(self):
         book = CharacterBook(entries=[
             BookEntry(keys=['x'], content='Deep.', position='at_depth', depth=2),

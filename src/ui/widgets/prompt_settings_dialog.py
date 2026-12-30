@@ -203,6 +203,24 @@ class _PromptTab(QWidget):
                 'User: Where are we going?\nAria: Behind the fold.', templates,
             )
             return [f'--- System ---\n{sys_p}\n\n--- User ---\n{user_p}']
+        if 'objectives_system' in templates:
+            sys_p, user_p = ai_prompts.build_objectives_prompts(
+                _SAMPLE_CARD, 3,
+                existing=['Find the lost map (completed)'],
+                context='User: Where are we going?\nAria: Behind the fold.',
+                templates=templates,
+            )
+            return [f'--- System ---\n{sys_p}\n\n--- User ---\n{user_p}']
+        if 'objectives_status_system' in templates:
+            sys_p, user_p = ai_prompts.build_objectives_status_prompts(
+                [
+                    {'text': 'Earn the crew\'s trust'},
+                    {'text': 'Find the lost map'},
+                ],
+                'User: Where are we going?\nAria: Behind the fold.',
+                templates=templates,
+            )
+            return [f'--- System ---\n{sys_p}\n\n--- User ---\n{user_p}']
         if 'character_system' in templates:
             sys_p, user_p = ai_prompts.build_character_prompts(
                 'a grumpy lighthouse keeper', 'include a friendly cat', templates,

@@ -1,9 +1,9 @@
-"""Per-reply style variation: rotating cues + the natural-prose prompts.
+"""Per-reply creative variation + the natural-prose prompts.
 
-The Test chat injects one short style directive per reply (never the same
-one twice in a row) so consecutive generations do not settle into one
-fixed shape, and the main-prompt texts steer the model towards natural,
-human-like prose instead of the asterisk/quotes markup of the old default.
+Vary deals coherent dramatic/formal directions in shuffled cycles and adds
+an explicit contrast with the previous reply.  The main-prompt texts steer
+the model towards natural, human-like prose instead of generic assistant
+roleplay or a repeated action/dialogue/question template.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from src.prompt_templates import (
     get_template,
 )
 from src.settings_manager import load_test_settings
-from src.style_cues import STYLE_CUES, StyleCuePicker
+from src.style_cues import STYLE_CUES, StyleCuePicker, recent_reply_contrast
 from tests.test_settings_manager import _FakeSettings
 
 
@@ -38,6 +38,13 @@ class TestStyleCuePool:
         for cue in STYLE_CUES:
             assert cue.strip()
             assert '\n' not in cue
+
+    def test_cues_are_complete_creative_directions(self):
+        # A direction must do more than rename an opening: each combines a
+        # dramatic or relational move with a formal constraint.
+        for cue in STYLE_CUES:
+            assert len(cue.split()) >= 20, cue
+            assert '.' in cue, cue
 
     def test_cues_stay_directives_not_dialogue(self):
         # Every cue must open with a verb phrase, so the model reads it as
@@ -81,6 +88,52 @@ class TestStyleCuePicker:
     def test_empty_pool_is_rejected(self):
         with pytest.raises(ValueError):
             StyleCuePicker(rng=random.Random(0), cues=())
+
+    def test_whole_cycle_is_unique_and_cycle_edge_does_not_repeat(self):
+        cues = tuple(f'direction {index}' for index in range(8))
+        picker = StyleCuePicker(rng=random.Random(42), cues=cues)
+        first_cycle = [picker.next() for _ in cues]
+        assert set(first_cycle) == set(cues)
+        assert len(set(first_cycle)) == len(cues)
+        assert picker.next() != first_cycle[-1]
+
+    def test_custom_pool_can_be_replaced_by_a_shorter_pool(self):
+        picker = StyleCuePicker(rng=random.Random(4))
+        picker.next()
+        picker._cues = ('replacement',)
+        assert picker.next() == 'replacement'
+
+
+class TestRecentReplyContrast:
+    def test_no_assistant_reply_needs_no_contrast(self):
+        assert recent_reply_contrast([]) == ''
+        assert recent_reply_contrast([{'role': 'user', 'content': 'Hi'}]) == ''
+
+    def test_describes_dialogue_question_and_paragraphs(self):
+        note = recent_reply_contrast([
+            {'role': 'assistant', 'content': '"Are you ready?"\n\nShe waited.'},
+            {'role': 'user', 'content': 'Actually...'},
+        ])
+        # The last user turn does not hide the assistant shape being avoided.
+        assert 'opened with dialogue' in note
+        assert 'used 2 paragraphs' in note
+        assert 'ended with narration' in note
+        assert 'at least two' in note
+
+    def test_detects_question_after_closing_quote(self):
+        note = recent_reply_contrast([
+            {'role': 'assistant', 'content': 'She looked over. "Coming?"'},
+        ])
+        assert 'ended with a question' in note
+        assert 'used 1 paragraph' in note
+
+    def test_skips_blank_assistant_messages(self):
+        note = recent_reply_contrast([
+            {'role': 'assistant', 'content': 'A decisive gesture.'},
+            {'role': 'assistant', 'content': '   '},
+        ])
+        assert 'opened with narration' in note
+        assert 'ended with narration' in note
 
 
 class TestNaturalWritingTemplate:
@@ -190,6 +243,25 @@ class TestTabStyleVariation:
         )
         note = tab._style_note(consume=True)
         assert 'Aria talking to User' in note
+
+    def test_note_contrasts_the_actual_previous_reply(self, tab):
+        tab._messages = [{
+            'role': 'assistant',
+            'content': '"Ready?"\n\nAria lifted the map.',
+        }]
+        note = tab._style_note(consume=False)
+        assert 'opened with dialogue' in note
+        assert 'used 2 paragraphs' in note
+        assert 'at least two' in note
+        assert 'continuity' in note
+        assert 'randomness' in note
+
+    def test_regeneration_demands_a_new_beat_not_a_paraphrase(self, tab):
+        tab._regen_tried = ['An earlier answer.']
+        note = tab._style_note(consume=False)
+        assert 'alternate take on the same moment' in note
+        assert 'underlying beat' in note
+        assert 'paraphrasing' in note
 
     def test_toggle_off_sends_no_note_and_persists(self, tab, fake_settings):
         tab._vary_check.setChecked(False)

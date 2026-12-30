@@ -722,6 +722,43 @@ def _attributes_section(attributes: list[dict] | None) -> Optional[str]:
     )
 
 
+def _objectives_section(objectives: list[dict] | None) -> Optional[str]:
+    """The chat-objectives body (numbered goal lines) or None.
+
+    Only enabled entries with text contribute.  Completed entries are
+    listed separately as achieved so the model knows they are done and
+    must not re-pursue them.  Pure function.
+    """
+    entries = [
+        o for o in (objectives or [])
+        if isinstance(o, dict)
+        and isinstance(o.get('text'), str)
+        and o.get('text', '').strip()
+        and o.get('enabled', True)
+    ]
+    active = [o for o in entries if not o.get('completed', False)]
+    done = [o for o in entries if o.get('completed', False)]
+    if not active and not done:
+        return None
+    parts: list[str] = []
+    if active:
+        lines = [
+            f"{i}. {o['text'].strip()}" for i, o in enumerate(active, 1)
+        ]
+        parts.append(
+            'Pursue these goals during the chat. Work them into the scene '
+            'naturally across replies; never announce, list or mention them '
+            'outright:\n' + '\n'.join(lines)
+        )
+    if done:
+        dlines = [f"- {o['text'].strip()}" for o in done]
+        parts.append(
+            'These goals are already achieved - do not re-pursue or repeat '
+            'them; let them shape what happens next:\n' + '\n'.join(dlines)
+        )
+    return '\n\n'.join(parts)
+
+
 def apply_attributes(system: str, attributes: list[dict] | None) -> str:
     """Append the persistent-attribute state to *system* when any are set.
 
@@ -1212,6 +1249,7 @@ _SYSTEM_BLOCK_LABELS = {
     'World Info (after character)': 'World Info',
     'User Persona': 'User persona',
     'Persistent Attributes': 'Persistent attributes',
+    'Chat Objectives': 'Chat objectives',
     'Chat Memory': 'Chat memory',
 }
 
@@ -1282,6 +1320,7 @@ def system_prompt_blocks(
     token_fn=None,
     attributes: list[dict] | None = None,
     context_template: ContextTemplate | None = None,
+    objectives: list[dict] | None = None,
 ) -> list[tuple[str, str]]:
     """The system-side blocks of a chat request, in SillyTavern order.
 
@@ -1289,9 +1328,9 @@ def system_prompt_blocks(
     ``system_prompt`` appended, see :func:`resolve_system_prompt`) ->
     world info *before* the character -> description / personality /
     scenario -> world info *after* the character -> user persona ->
-    persistent attributes -> chat memory.  Mirrors SillyTavern's prompt
-    ordering: the card's system prompt adds to the main prompt, its
-    character definition is still injected.
+    persistent attributes -> chat memory -> chat objectives.  Mirrors
+    SillyTavern's prompt ordering: the card's system prompt adds to the
+    main prompt, its character definition is still injected.
 
     A character-def block whose field the template structurally references
     (``{description}`` etc. in a custom template) is not duplicated.
@@ -1372,6 +1411,16 @@ def system_prompt_blocks(
     mem_block = _memory_section(memories or [])
     if mem_block:
         blocks.append(('Chat Memory', framed('Chat Memory', mem_block)))
+    obj_block = _objectives_section(objectives)
+    if obj_block:
+        # Objective text may carry {{char}} / {{user}} macros; resolve
+        # them like every other system block.
+        blocks.append(('Chat Objectives', framed(
+            'Chat Objectives',
+            substitute_macros(
+                obj_block, user_name, card.name or '', custom_macros,
+            ),
+        )))
     return blocks
 
 
@@ -1405,6 +1454,7 @@ def assemble_system(
     token_fn=None,
     attributes: list[dict] | None = None,
     context_template: ContextTemplate | None = None,
+    objectives: list[dict] | None = None,
 ) -> str:
     """The system message text for a chat request (see :func:`system_prompt_blocks`).
 
@@ -1415,7 +1465,7 @@ def assemble_system(
         user_name=user_name, persona=persona, memories=memories,
         custom_macros=custom_macros, chat_template=chat_template,
         extra_books=extra_books, token_fn=token_fn, attributes=attributes,
-        context_template=context_template,
+        context_template=context_template, objectives=objectives,
     )
     separator = (context_template or default_template()).block_separator or '\n\n'
     return separator.join(text for _title, text in blocks)
@@ -1648,19 +1698,20 @@ def build_context_plan(
     style_note: str = '',
     attributes: list[dict] | None = None,
     context_template: ContextTemplate | None = None,
+    objectives: list[dict] | None = None,
 ) -> ContextPlan:
     """Build the exact context a chat turn will send, section by section.
 
     Mirrors the Test tab's send path: system blocks (main prompt -> world
     info -> character definition -> persona -> persistent attributes ->
-    memory, see :func:`system_prompt_blocks`), the few-shot example dialogue
-    (placed per *example_placement*: ``'system'``, ``'post_history'`` or the
-    legacy ``'history'`` turns), the message history with depth injections
-    (Author's Note / ``at_depth`` world info) spliced in, the trailing
-    post-history instructions, the user *jailbreak* block after them, and
-    finally the per-reply *style_note* of the Vary rotation.  Including the
-    note here keeps the token label honest: the payload really does carry
-    it, so the budget must too.
+    memory -> objectives, see :func:`system_prompt_blocks`), the few-shot
+    example dialogue (placed per *example_placement*: ``'system'``,
+    ``'post_history'`` or the legacy ``'history'`` turns), the message
+    history with depth injections (Author's Note / ``at_depth`` world info)
+    spliced in, the trailing post-history instructions, the user
+    *jailbreak* block after them, and finally the per-reply *style_note*
+    of the Vary rotation.  Including the note here keeps the token label
+    honest: the payload really does carry it, so the budget must too.
     *context_template* drives block framing, names behavior, and example
     rendering exactly as it does on the send path.  Pure function (token
     counting injectable).
@@ -1675,7 +1726,7 @@ def build_context_plan(
         user_name=user_name, persona=persona, memories=memories,
         custom_macros=custom_macros, chat_template=chat_template,
         extra_books=extra_books, token_fn=token_fn, attributes=attributes,
-        context_template=context_template,
+        context_template=context_template, objectives=objectives,
     ):
         sections.append(ContextSection(title, text, token_fn(text)))
 

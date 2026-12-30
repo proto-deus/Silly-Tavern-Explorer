@@ -69,6 +69,24 @@ class TestPreviewBlocks:
         )
         assert 'User persona (Bob)' in _labels(preview)
 
+    def test_the_objectives_are_listed(self):
+        preview = build_preview(
+            _card(), [{'role': 'user', 'content': 'hi'}],
+            objectives=[{'text': 'Find the lost map'}],
+        )
+        assert 'Chat objectives' in _labels(preview)
+        block = preview.block_by_label('Chat objectives')
+        assert '1. Find the lost map' in block.text
+        # The objectives ride in the system message, like the memory block.
+        assert '[Chat objectives]' in preview.system_text
+
+    def test_no_objectives_block_when_none_enabled(self):
+        preview = build_preview(
+            _card(), [{'role': 'user', 'content': 'hi'}],
+            objectives=[{'text': 'Hidden', 'enabled': False}],
+        )
+        assert 'Chat objectives' not in _labels(preview)
+
 
 class TestPreviewPayload:
     def test_the_trailing_blocks_are_in_the_payload(self):

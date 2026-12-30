@@ -1,147 +1,105 @@
-"""Rotating per-reply style cues for the Test chat.
+"""Coherent, non-repeating creative directions for the Test chat.
 
-A style cue is a short directive ("open mid-action", "keep it clipped")
-that is appended to the request's trailing instructions for one reply
-only.  Rotating the cue every generation keeps replies from settling into
-one fixed shape (same opening, same paragraph beats, same closing
-question) while the long-term writing guidance stays in the main prompt.
+Vary is not just a synonym generator.  Each direction pairs a *dramatic
+choice* (what the character wants, notices, hides or changes) with a
+*formal choice* (dialogue balance, pace, paragraphing or ending).  That
+makes consecutive replies different scene beats, not the same assistant
+answer wearing a different opening.
 
-The pool is grouped by what a cue works on, but the groups are only a
-reading aid — the picker draws uniformly from the flat tuple so every
-cue is equally likely and the rotation never repeats the previous cue.
-
-The picker is a pure Python class so it can be unit-tested without Qt;
-:class:`src.ui.test_tab.TestTab` owns one instance per chat tab.
+The picker deals shuffled cycles: a direction cannot return until every
+other direction has been used, and the join between cycles cannot repeat
+either.  It is pure Python so rotation and reply-contrast logic can be
+unit-tested without Qt.
 """
 from __future__ import annotations
 
 import random
+import re
 from typing import Optional
 
-#: One-reply writing directives.  ``{{char}}`` / ``{{user}}`` are macro
-#: substituted by the caller, like every other prompt text.  Order within
-#: a group is irrelevant (the picker shuffles); grouping only documents
-#: what each cue targets.
+#: One-reply creative directions.  Every entry is deliberately complete:
+#: changing only an opening or forbidding a question still leaves the model
+#: free to reproduce its habitual action -> speech -> gesture template.
+#: Details are left open so the latest message, card and established scene
+#: supply the content.  ``{{char}}`` / ``{{user}}`` are macro-substituted by
+#: the caller.
 STYLE_CUES: tuple[str, ...] = (
-    # --- how the reply opens ---
-    'Open this reply with {{char}} speaking; no lead-in narration.',
-    'Open mid-action: the scene is already moving when the reply starts.',
-    'Open on a concrete sensory detail (a sound, a texture, a smell), not on '
-    'an emotion.',
-    'Open with a thought or observation before anyone speaks.',
-    'Open on {{char}} reacting to what {{user}} just said — one beat, '
-    'nothing else.',
-    'Open with {{char}} already talking, mid-sentence.',
-    'Open on movement: {{char}} is doing something with their hands before '
-    'any words appear.',
-    'Open on the setting: let where they are shape the first line.',
-    'Open with a small stumble — a misheard word, a dropped thing, a '
-    'false start.',
-    'Open quiet: low-key energy, no big reaction.',
-    'Open late in the scene: skip the setup, start closer to the point '
-    'that matters.',
-    'Open with {{char}} addressing someone or something other than '
-    '{{user}}.',
-    # --- sentence and paragraph rhythm ---
-    'Keep this reply short and clipped; let subtext do the work.',
-    'Let this reply breathe: longer, flowing sentences with a natural rhythm.',
-    'Let sentence length swing - a very short sentence right after a long one.',
-    'Vary the paragraph shape; a single short line is allowed if it lands.',
-    'Write this reply in short paragraphs, one beat each.',
-    'Give one idea a whole longer paragraph this reply; keep the rest lean.',
-    'Make the middle of the reply do the work; trim the setup and the '
-    'wind-down.',
-    'Start sentences differently; no two consecutive sentences may share '
-    'a shape.',
-    'Use an occasional fragment. Like this. Where it lands.',
-    'Slow down for the important beat: give it a sentence all by itself.',
-    'Keep this reply brief - three short paragraphs at most.',
-    'Let a thought trail off unfinished, mid-sentence, where giving up on '
-    'it fits.',
-    'Break one long sentence in two; cut the connective tissue between '
-    'clauses.',
-    # --- dialogue ---
-    'Let the dialogue carry the scene; keep narration minimal.',
-    'Break one line of dialogue in the middle with an action, then finish '
-    'the line.',
-    'Have {{char}} interrupt themselves and change direction mid-sentence.',
-    'Give {{char}} one line of dialogue only this reply, and make it count.',
-    'Let {{char}} fumble one word - a slip, a mumble, a wrong name they '
-    'correct.',
-    'Have {{char}} pick up a word {{user}} used and turn it over before '
-    'answering.',
-    'Write this reply with no dialogue at all; actions and thoughts only.',
-    'Answer indirectly: {{char}} responds to what {{user}} meant, not what '
-    'they said.',
-    'Let {{char}} answer a question with a question once - curiosity, not '
-    'evasion.',
-    'Vary how you attribute dialogue; not every line needs a said-tag.',
-    # --- interiority ---
-    'Give {{char}} a beat of silence - a reaction - before they speak.',
-    'Let one private thought of {{char}}\'s slip through, unspoken.',
-    'Show {{char}} noticing something about {{user}} they would never say '
-    'aloud.',
-    'Give {{char}} a moment of doubt, then a decision.',
-    'Let {{char}}\'s mood shift once during the reply - show the turn, '
-    'not the label.',
-    'Show {{char}} wanting to say more and choosing not to.',
-    # --- concrete detail ---
-    'Show {{char}}\'s mood through a small physical habit instead of naming '
-    'the feeling.',
-    'Include one imperfect, human detail: an interruption, a trailing-off, a '
-    'mundane observation.',
-    'Focus on one specific object or detail in the environment this reply.',
-    'Anchor this reply in a sense other than sight: sound, touch, smell, '
-    'or temperature.',
-    'Mention the light this reply - time of day, how and where it falls.',
-    'Let the weather or the temperature into the scene.',
-    'Ground the scene in an object {{char}} keeps handling or fidgeting '
-    'with.',
-    'Include one background detail happening beyond the conversation '
-    '(other people, noise, weather).',
-    'Give one piece of the environment a small change between the start '
-    'and the end of the reply.',
-    # --- character voice ---
-    'Use one word or phrase {{char}} would say that a generic narrator '
-    'would not.',
-    'Let {{char}}\'s level of formality show in the dialogue this reply.',
-    'Have {{char}} deflect with humor once instead of answering straight.',
-    'Let {{char}} be blunt this time: no hedging, no softening.',
-    'Show one thing {{char}} is good at through how they do it, not by '
-    'saying it.',
-    'Let {{char}} be wrong about something small and not realize it.',
-    'Have {{char}} hold the opposite of their usual tone for one beat '
-    '(the joke from the serious one, the softness from the sharp one).',
-    # --- how the reply ends ---
-    'End on an image or an action, not on dialogue and not on a question.',
-    'Do not end with a question to {{user}} this time.',
-    'End mid-motion: leave {{char}} in the middle of doing something.',
-    'End on a single line of dialogue that changes the subject.',
-    'End on a small decision or gesture, not a summary.',
-    'End with {{char}} waiting - the ball in {{user}}\'s court, no '
-    'question asked.',
-    'End one beat earlier than feels natural; trust the reader to keep up.',
-    'Do not wrap the scene up; leave it open.',
-    # --- craft guardrails ---
-    'Skip the tidy metaphor; keep the imagery plain and grounded.',
-    'Avoid recapping what just happened; the reader was there.',
-    'Prefer a plain precise verb over an adverb propping up a weak one.',
-    'Allow one metaphor maximum this reply, and make it a small one.',
-    'Do not name the emotion; show what the body does instead.',
-    'Break up any list of three; no tidy enumerations this reply.',
-    'Keep the vocabulary ordinary; no rare or ornate words.',
-    'Let subtext stay under the surface; do not explain it.',
-    'Stay inside the current beat; no scene transitions this reply.',
+    # --- desire, choices and character agency ---
+    'Let {{char}} pursue one small, immediate want through what they say and do. Keep the reply mostly dialogue, with one purposeful action, and end on the consequence rather than a question.',
+    'Give {{char}} a private reason to resist the obvious response. Let the resistance appear as an indirect answer and one telling action; do not explain the hidden reason.',
+    'Have {{char}} change their mind because of a specific detail in {{user}}\'s latest message. Show the pivot in two uneven paragraphs instead of announcing that they reconsidered.',
+    'Let {{char}} disagree for a concrete, in-character reason. Use short, plain sentences and no automatic reassurance, apology or compromise; end with their position made clear through action or speech.',
+    'Show {{char}} misreading one small detail through the lens of their own fears or priorities. Let dialogue carry the mistake and do not have anyone correct it within this reply.',
+    'Give {{char}} an impulse they decide not to act on. Keep the reply restrained and let the restraint show in a paused movement, an edited sentence or a subject change, not an emotion label.',
+    'Have {{char}} take initiative with a specific offer, refusal, request or decision. Skip lead-in narration and end before {{user}} can answer; do not turn the initiative into a list of options.',
+    'Let {{char}} reveal one precise preference, prejudice or small memory that affects this moment. Keep any anecdote to a single sentence and return quickly to the exchange.',
+    'Make {{char}} confidently wrong about one minor, plausible detail. Let them commit to it in a brief, dialogue-led reply without narrating that they are mistaken.',
+    'Show {{char}} setting, testing or shifting a personal boundary. Favour direct speech and economical narration; whether they soften it or hold firm depends on their established personality.',
+    # --- subtext and relationships ---
+    'Answer the concern underneath {{user}}\'s words rather than only their literal question. Use one concrete observation and let the emotional implication stay unstated.',
+    'Let {{char}} begin with a beat of silence or an incomplete action before answering indirectly. Keep the reply compact and do not explain what the silence means.',
+    'Have {{char}} attempt comfort, connection or repair imperfectly, if the scene invites it. Avoid flawless empathy: use awkward specificity, a missed cue or a practical gesture that fits their voice.',
+    'Show a small shift in closeness or distance through forms of address, personal space or what {{char}} chooses to share. Use dialogue with minimal narration and never name the relationship shift.',
+    'Let {{char}} try to conceal a reaction and fail in one subtle, observable way. Keep the reply moving rather than stopping for an inventory of body language.',
+    'Have {{char}} deflect once, then let something genuine slip through despite themselves. Contrast a light or guarded opening with a plainer closing line.',
+    'Give {{char}} a specific challenge, tease or provocation that fits the established dynamic. Avoid generic witty banter; ground it in something actually present in the conversation.',
+    'Let {{char}} offer one unexpectedly vulnerable detail, then retreat into humour, practicality or silence. Use no more than two paragraphs and do not explain the defence mechanism.',
+    'Answer only the part of {{user}}\'s message that {{char}} is ready or willing to address. Let the omission create tension without narrating that anything was omitted.',
+    'Show {{char}} reassessing {{user}} because of one exact word or choice in the latest message. Let the revised judgement alter their response without attributing thoughts or feelings to {{user}}.',
+    # --- movement within the established scene ---
+    'Open on a small change in the established environment - a sound stopping, light shifting, something cooling or moving. Let it alter {{char}}\'s next action rather than serving as decorative atmosphere.',
+    'Use an object already present in the scene in an unexpected but plausible way. Make it relevant to {{char}}\'s intention and end on what changes because they used it.',
+    'Let a small interruption arise naturally from established surroundings or characters. Break the current line or action, then let {{char}} resume on a noticeably different track.',
+    'Have {{char}} begin already doing something, with no setup. Reveal their purpose through the action itself and use dialogue only if it adds new information or pressure.',
+    'Show a new piece of information through behaviour or a concrete detail instead of explanation. Use at most one short line of dialogue and trust the reader to infer its importance.',
+    'Let an earlier detail in the conversation become newly useful or uncomfortable. Build on it without recapping it verbatim, and give the callback a different emotional charge this time.',
+    'Give {{char}} two imperfect but plausible courses of action, then have them choose one in this reply. Do not outsource the decision to {{user}} or end by asking what to do.',
+    'Give the scene a complication that follows from {{char}}\'s own choice, habit or limitation rather than random catastrophe. Keep it proportionate to the moment and write its immediate effect.',
+    'Let the current plan or attempt partly succeed with an awkward cost or unfinished consequence. Use a compact reply and leave the consequence visible rather than summarising its meaning.',
+    'Ground this beat in something mundane that becomes unexpectedly important: a task, an inconvenience, a practical need. Let character and tone determine whether it becomes funny, tender, irritating or revealing.',
+    # --- dialogue and silence ---
+    'Give {{char}} one line of dialogue only this reply. Make it respond to the latest message while changing the direction, pressure or meaning of the exchange; add no narration.',
+    'Let dialogue carry this reply, with at most two brief action beats. Avoid a said-tag after every line and make each spoken sentence perform a different move rather than restating one position.',
+    'Write this reply without dialogue. Let {{char}} respond through a choice, movement, deliberate inaction or a brief character-specific observation; do not narrate anything for {{user}}.',
+    'Open with {{char}}\'s direct answer or reaction, with no narrative lead-in. Let the rest of the reply complicate that first position instead of merely supporting it.',
+    'Have {{char}} interrupt themselves and change direction mid-sentence when a new thought or observation takes over. Use the false start to reveal character, not as random verbal decoration.',
+    'Answer indirectly: {{char}} responds to what {{user}} meant, what they avoided or what the moment requires. Keep the reply natural rather than cryptic and end without a clarifying question.',
+    'Use one uninterrupted paragraph of {{char}}\'s speech, without narration. Let its rhythm, vocabulary and one change of direction make it sound like a particular person thinking aloud.',
+    'Let the reply contain a fragment, an unfinished thought or a broken-off line where genuine pressure would produce one. Keep the remaining sentences clean; do not make every line stylised.',
+    'Keep this reply clipped and conversational, with no more than three short paragraphs. Let subtext do the work and omit any final explanation of what {{char}} really feels.',
+    'Have {{char}} address an established object, animal or other character instead of {{user}} for the first line, if one is available. Let the indirect address reveal something they would not say directly.',
+    # --- narration, pace and paragraph shape ---
+    'Keep the entire reply to one to three sentences. Include one decisive action or observation and, only if natural, one spoken line; stop as soon as the beat lands.',
+    'Write one paragraph without dialogue. Filter the moment through {{char}}\'s priorities and let a concrete action or decision provide the forward movement.',
+    'Let this reply breathe with a few longer, flowing sentences if the scene supports them. Follow one thought or action fully instead of sampling many sensations, and finish without a summary.',
+    'Use two deliberately uneven paragraphs: a very short opening beat, then a longer development. Give the second paragraph a different pace or intention from the first.',
+    'Start with one concrete sensory detail that matters to {{char}}, then move quickly into speech or action. Do not add a tour of all five senses or a second ornamental image.',
+    'Make the middle of the reply do the work. Enter close to the important beat, develop that single beat with precision and trim both setup and wind-down.',
+    'Write mostly action, with no more than one spoken line. Use specific verbs and cause-and-effect movement rather than a chain of small gestures attached to dialogue.',
+    'Use one fresh observation that could only come from {{char}}\'s worldview, profession or history. Keep the surrounding language plain and do not follow it with a second metaphor.',
+    'Keep the reply entirely inside the present beat: no backstory, future plans or scene transition. Let one immediate detail become more important than it first appeared.',
+    'Allow an undercurrent of dry, absurd or character-specific humour if it fits the moment. Prefer an unexpected plain observation or practical response over a deliberate punchline.',
+    # --- openings and exits that break the usual template ---
+    'Open mid-action with the scene already moving, then let {{char}} make a small decision. End on that decision or its first effect, not on a question.',
+    'Open with speech and no lead-in narration. Let the reply end in narration instead - a quiet action or changed detail that alters how the spoken words read.',
+    'Have {{char}} discover or realise something concrete during the reply, then end mid-motion as they begin to act on it. Do not explain the realisation a second time.',
+    'Answer {{user}} through an indirect action before any words are spoken. End on a grounded image, gesture or movement rather than dialogue or an invitation to respond.',
+    'Show {{char}} saying or doing something that changes the exchange, then end just before their own reaction catches up. Trust the reader to feel the missing beat.',
+    'Let a disagreement, hesitation or misunderstanding remain unresolved. End on a small decision or gesture with no reconciliation, rhetorical question or tidy summary.',
+    'Give {{char}} a reason to abandon or revise their immediate plan. End with the new plan already beginning, not with them asking permission or announcing what they intend to do next.',
+    'Make this reply build toward one pivotal sentence, action or refusal and stop one beat earlier than feels comfortable. Do not cushion it with an afterthought or explain why it matters.',
+    'Let {{char}} leave the most important thing unsaid. Use a brief reply and end with silence, withdrawal or resumed activity instead of a question that spells out the opening.',
+    'Do not wrap up the current beat. Let {{char}} notice an unexpected but plausible connection between two established details and stop when its implication becomes clear.',
 )
 
 
 class StyleCuePicker:
-    """Turn-to-turn style cue rotation that never repeats in a row.
+    """Deal creative directions in shuffled cycles without stale repeats.
 
-    :meth:`peek` returns the cue the *next* request will use without
-    advancing the rotation, so a prompt preview can show exactly what will
-    be sent; :meth:`next` consumes that cue, and the following generation
-    gets a different one.
+    :meth:`peek` returns the direction the *next* request will use without
+    advancing the cycle, so a prompt preview can show exactly what will be
+    sent; :meth:`next` consumes it.  No direction repeats until the whole
+    pool has been dealt (except, necessarily, a custom one-item pool).
     """
 
     def __init__(
@@ -155,31 +113,96 @@ class StyleCuePicker:
             raise ValueError('need at least one style cue')
         self._last: Optional[int] = None
         self._upcoming: Optional[int] = None
+        self._bag: list[int] = []
 
     def peek(self) -> str:
-        """The cue the next :meth:`next` call will return (without advancing)."""
-        # A cached index can go stale when the cue pool is swapped for a
-        # shorter one (tests inject single-cue pools); re-draw rather than
-        # index out of range.
+        """The direction the next :meth:`next` call will return."""
+        # Tests and integrations may replace the pool.  An index cached from
+        # a longer pool must never survive that replacement.
         if self._upcoming is None or not 0 <= self._upcoming < len(self._cues):
             self._upcoming = self._draw()
         return self._cues[self._upcoming]
 
     def next(self) -> str:
-        """Consume the upcoming cue and advance the rotation."""
+        """Consume the upcoming direction and prepare a fresh one."""
         cue = self.peek()
         self._last = self._upcoming
         self._upcoming = None
         return cue
 
     def _draw(self) -> int:
-        """A random cue index that differs from the last used one."""
+        """Pop a valid direction from the shuffled cycle."""
         n = len(self._cues)
         if n == 1:
             return 0
-        if self._last is None:
-            return self._rng.randrange(n)
-        choice = self._rng.randrange(n - 1)
-        # Sample n-1 slots and skip over the last-used index so every other
-        # cue stays equally likely.
-        return choice + 1 if choice >= self._last else choice
+        # Discard indexes if the pool was replaced by a shorter one.  Duplicate
+        # indexes would violate the deal-each-once guarantee, so also rebuild
+        # if external code tampered with the bag.
+        if (
+            len(self._bag) >= n
+            or any(not 0 <= index < n for index in self._bag)
+            or len(set(self._bag)) != len(self._bag)
+        ):
+            self._bag = []
+        if not self._bag:
+            self._refill(n)
+        return self._bag.pop()
+
+    def _refill(self, n: int) -> None:
+        """Start a fresh shuffled cycle without repeating across its edge."""
+        self._bag = list(range(n))
+        self._rng.shuffle(self._bag)
+        if self._last is None or self._bag[-1] != self._last:
+            return
+        # pop() draws from the end.  Swap the forbidden edge draw with any
+        # other index so the first direction of this cycle differs from the
+        # last direction of the previous one.
+        for index in range(n - 1):
+            if self._bag[index] != self._last:
+                self._bag[index], self._bag[-1] = self._bag[-1], self._bag[index]
+                break
+
+
+def recent_reply_contrast(messages: list[dict]) -> str:
+    """Describe how the next reply should differ from the last assistant one.
+
+    This is intentionally a small structural analysis, not literary judging:
+    length band, opening mode, paragraph count and closing mode are enough to
+    catch the common "same four paragraphs with a final question" loop.  The
+    model still chooses *how* to create the contrast, and the random creative
+    direction supplies a different dramatic beat.
+    """
+    previous = ''
+    for message in reversed(messages or []):
+        if not isinstance(message, dict) or message.get('role') != 'assistant':
+            continue
+        content = message.get('content', '')
+        if isinstance(content, str) and content.strip():
+            previous = content.strip()
+            break
+    if not previous:
+        return ''
+
+    words = len(re.findall(r"\b[\w’'-]+\b", previous, flags=re.UNICODE))
+    length = 'brief' if words < 45 else ('medium-length' if words < 140 else 'extended')
+    opening = 'dialogue' if previous.startswith(('"', '“', '‘', "'")) else (
+        'action markup' if previous.startswith('*') else 'narration'
+    )
+    paragraphs = len([
+        part for part in re.split(r'\n\s*\n', previous) if part.strip()
+    ])
+    if re.search(r'\?\s*[\"\'”’)\]]*$', previous):
+        ending = 'a question'
+    elif previous.endswith(('"', '”', '’', "'")):
+        ending = 'dialogue'
+    else:
+        ending = 'narration'
+
+    paragraph_text = 'paragraph' if paragraphs == 1 else 'paragraphs'
+    return (
+        f'The previous assistant reply was {length}, opened with {opening}, '
+        f'used {paragraphs} {paragraph_text}, and ended with {ending}. '
+        'Differ from it in at least two of those dimensions, and do not reuse '
+        'its exact opening words, recurring imagery or closing construction. '
+        'Change the character\'s action or intention as well as the prose.'
+    )

@@ -9,6 +9,8 @@ machine-readable.
 """
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from src import ai_prompts
@@ -133,6 +135,29 @@ class TestChatPrompts:
             ai_prompts.DEFAULT_CHAT_SYSTEM
         )
 
+    def test_chat_system_demands_character_agency_and_scene_movement(self):
+        prompt = ai_prompts.DEFAULT_CHAT_SYSTEM
+        assert 'not an assistant performing helpfulness' in prompt
+        assert 'meaningful beat' in prompt
+        assert 'never force a random twist' in prompt
+        assert 'no paragraph quota' in prompt
+        assert 'feelings or decisions for' in prompt
+
+    def test_alternate_greeting_does_not_clone_the_original_format(self):
+        prompt = ai_prompts.DEFAULT_ALT_GREETINGS_SYSTEM
+        assert 'do not copy the original greeting' in prompt
+        assert 'paragraph shape' in prompt
+        assert 'emotional register' in prompt
+        assert 'immediate want' in prompt
+
+    def test_detailed_style_adds_depth_without_purple_prose(self):
+        detail = ai_prompts.style_instruction('Detailed')
+        assert 'relevant detail' in detail
+        assert 'not padding' in detail
+        poetic = ai_prompts.style_instruction('Poetic')
+        assert 'precise, fresh images' in poetic
+        assert 'avoid piling on metaphors' in poetic
+
     def test_impersonate_matches_user_style(self):
         assert 'mirror the length and style' in (
             ai_prompts.DEFAULT_IMPERSONATE_USER
@@ -142,6 +167,102 @@ class TestChatPrompts:
         assert 'same language as the conversation' in (
             ai_prompts.DEFAULT_MEMORY_SUMMARY_SYSTEM
         )
+
+
+class TestCompletePromptContracts:
+    def test_every_default_template_uses_only_supported_placeholders(self):
+        for key in ai_prompts.PROMPT_KEYS:
+            assert ai_prompts.unknown_placeholders(
+                key, ai_prompts.default_prompt(key),
+            ) == [], key
+
+    def test_every_system_prompt_has_an_explicit_output_contract(self):
+        contracts = {
+            'tags_system': 'JSON array',
+            'missing_tags_system': 'JSON array',
+            'summary_system': 'Output only the summary',
+            'alt_greetings_system': 'Output only the greeting text',
+            'character_system': 'Return syntactically valid JSON',
+            'chat_system': 'Output only the roleplay reply itself',
+            'fill_system': 'exactly the requested field keys',
+            'wizard_system': 'Output only the question itself',
+            'memory_summary_system': 'Output only the bullets',
+            'objectives_system': 'Return exactly the requested number',
+            'objectives_status_system': 'Output only the completion lines',
+            'attribute_update_system': 'Output only the update lines',
+            'expression_classify_system': 'Output only the label',
+            'lorebook_system': 'Complete example of the required JSON shape',
+            'lorebook_entry_system': 'Output ONLY the entry content',
+        }
+        system_keys = {
+            key for key in ai_prompts.PROMPT_KEYS if key.endswith('_system')
+        }
+        assert set(contracts) == system_keys
+        for key, marker in contracts.items():
+            assert marker in ai_prompts.default_prompt(key), key
+
+    def test_character_schema_example_is_valid_json(self):
+        system, _user = ai_prompts.build_character_prompts(
+            'a grumpy lighthouse keeper',
+        )
+        start = system.index('{\n  "spec": "chara_card_v2"')
+        example, _end = json.JSONDecoder().raw_decode(system[start:])
+        assert example['spec'] == 'chara_card_v2'
+        assert example['data']['alternate_greetings']
+        assert example['data']['extensions'] == {
+            'talkativeness': 0.5, 'fav': False,
+        }
+
+    def test_lorebook_schema_example_is_valid_json(self):
+        system, _user = ai_prompts.build_lorebook_prompts('a harbour')
+        start = system.index('{"name": "Harbour Lore"')
+        example, _end = json.JSONDecoder().raw_decode(system[start:])
+        assert set(example) == {'name', 'description', 'entries'}
+        entry = example['entries'][0]
+        assert set(entry) == {'name', 'keys', 'content', 'insertion_order'}
+        assert not {'gate', 'magic', 'king'} & set(entry['keys'])
+
+    def test_fill_guide_covers_every_generatable_field(self):
+        fields = (
+            'description', 'personality', 'scenario', 'first_mes',
+            'mes_example', 'creator_notes', 'system_prompt',
+            'post_history_instructions', 'tags', 'alternate_greetings',
+        )
+        for field in fields:
+            assert f'- {field}:' in ai_prompts.DEFAULT_FILL_SYSTEM
+
+    def test_guided_character_path_renders_schema_and_macros(self):
+        system, _user = ai_prompts.build_character_from_answers(
+            {'name': 'Aria'},
+            templates={'character_system': ai_prompts.DEFAULT_CHARACTER_SYSTEM},
+        )
+        assert system == ai_prompts.substitute(ai_prompts.DEFAULT_CHARACTER_SYSTEM)
+        assert '\n{\n  "spec": "chara_card_v2"' in system
+        assert '\n{{\n  "spec"' not in system
+        assert '{{user}}: ' in system
+        assert '{{{{user}}}}' not in system
+
+    def test_character_styles_do_not_add_double_punctuation(self):
+        for style in ai_prompts.WRITING_STYLES:
+            _system, user = ai_prompts.build_character_prompts(
+                'a cartographer', style=style,
+                templates={
+                    'character_system': 'SYS',
+                    'character_user': '{extra}',
+                },
+            )
+            assert '..' not in user, style
+            _system, wizard_user = ai_prompts.build_character_from_answers(
+                {'name': 'Aria'}, templates={'character_system': 'SYS'},
+                style=style,
+            )
+            assert '..' not in wizard_user, style
+
+    def test_mode_prompts_explicitly_override_normal_reply_role(self):
+        assert 'explicit exception' in ai_prompts.DEFAULT_IMPERSONATE_USER
+        assert 'next user-role message' in ai_prompts.DEFAULT_IMPERSONATE_USER
+        assert 'explicit exception' in ai_prompts.DEFAULT_CONTINUE_USER
+        assert 'most recent assistant message' in ai_prompts.DEFAULT_CONTINUE_USER
 
 
 class TestStructuredSampling:
