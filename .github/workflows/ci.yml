@@ -112,10 +112,13 @@ jobs:
             sudo apt-get install -y --no-install-recommends gcc ccache patchelf
           fi
       - name: Build the executable
+        # shell: bash — the command uses backslash line continuations,
+        # which pwsh (the default shell on Windows) cannot parse.
         # Standalone (onedir) rather than onefile: the same compiled-module
         # and import coverage without the zstd payload packaging step.
         # Flags mirror scripts/build_nuitka.* minus the release metadata
         # (version stamping, icon, bundled data caches).
+        shell: bash
         run: |
           python -m nuitka main.py --standalone --enable-plugin=pyqt6 \
             --assume-yes-for-downloads --include-package=src \
