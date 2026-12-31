@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from weakref import WeakSet
 
+from PyQt6 import sip
 from PyQt6.QtCore import QTimer
 from PyQt6.QtGui import QAction, QColor, QTextCharFormat, QTextCursor
 from PyQt6.QtWidgets import QMenu, QPlainTextEdit, QTextEdit, QWidget
@@ -87,6 +88,12 @@ def apply_enabled_to_all() -> None:
 
     enabled = load_spellcheck_enabled()
     for widget in list(_widgets):
+        # A widget can sit here with its C++ object already destroyed
+        # (deleteLater on a parent while the Python wrapper is still
+        # referenced): touching it would raise RuntimeError.  Drop it.
+        if sip.isdeleted(widget):
+            _widgets.discard(widget)
+            continue
         setter = getattr(widget, 'setSpellCheckEnabled', None)
         if setter is not None:
             setter(enabled)

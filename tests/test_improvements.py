@@ -721,10 +721,23 @@ class TestContextInspectorLivePreview:
             messages=[{'role': 'system', 'content': 'You are Hero.'}],
         )
 
-    def _wait(self, qapp, ms: int = 600) -> None:
+    def _wait_for(self, qapp, condition, ms: int = 2000) -> None:
+        """Pump the event loop until *condition()* holds or *ms* elapse.
+
+        A fixed wall-clock wait is fragile on loaded CI runners: the dialog
+        refreshes through a 250 ms debounce timer, and either a slow runner
+        or an NTP clock correction (``time.time()`` is not monotonic) can
+        cut the wait short before the timer ever fires.  ``QElapsedTimer``
+        is monotonic, and waiting for the actual condition removes the race
+        instead of guessing at a duration.
+        """
         import time
-        deadline = time.time() + ms / 1000
-        while time.time() < deadline:
+
+        from PyQt6.QtCore import QElapsedTimer
+
+        timer = QElapsedTimer()
+        timer.start()
+        while not condition() and not timer.hasExpired(ms):
             qapp.processEvents()
             time.sleep(0.02)
 
@@ -743,7 +756,12 @@ class TestContextInspectorLivePreview:
         )
         try:
             dlg._jailbreak_edit.setPlainText('Answer in French.')
-            self._wait(qapp)
+            self._wait_for(
+                qapp,
+                lambda: 'Jailbreak' in [
+                    b.label for b in dlg.preview().blocks
+                ],
+            )
             labels = [b.label for b in dlg.preview().blocks]
             assert 'Jailbreak' in labels
             assert 'Answer in French.' in dlg.preview().blocks[-1].text
@@ -766,7 +784,7 @@ class TestContextInspectorLivePreview:
         )
         try:
             dlg._note_editor._text.setPlainText('A new note.')
-            self._wait(qapp)
+            self._wait_for(qapp, lambda: calls)
             assert calls
             assert calls[-1]['text'] == 'A new note.'
         finally:
