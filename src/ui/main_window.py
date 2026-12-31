@@ -89,7 +89,7 @@ def format_library_stats(stats: dict) -> str:
 def build_restart_command(executable: str, argv: list[str], frozen: bool = False) -> list[str]:
     """Build the command line that relaunches the app.
 
-    Frozen (PyInstaller) mode: ``[exe, *user_args]``.  Dev mode must keep
+    Frozen (Nuitka) mode: ``[exe, *user_args]``.  Dev mode must keep
     ``argv[0]`` (the script path) — dropping it spawns a bare interpreter
     instead of restarting the application.  Pure function so both modes can
     be unit-tested without launching a process.

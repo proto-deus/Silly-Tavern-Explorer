@@ -92,12 +92,12 @@ def ui_font_px(delta: int = 0) -> int:
 def _arrow_path(name: str) -> str:
     """Absolute POSIX-style path of a bundled arrow image.
 
-    Works both from source and frozen (PyInstaller keeps the icons
-    directory under ``sys._MEIPASS`` with the same relative layout).
+    Works both from source and frozen (Nuitka unpacks the icons directory
+    under the bundle root with the same relative layout).
     """
-    from pathlib import Path
+    from src.app_paths import bundle_root
 
-    return (Path(__file__).resolve().parent.parent / 'resources' / 'icons' / name).as_posix()
+    return (bundle_root() / 'src' / 'resources' / 'icons' / name).as_posix()
 
 
 #: Colour palettes for the built-in themes.  The stylesheet itself is a

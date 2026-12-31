@@ -1,9 +1,17 @@
 import logging
 import os
 import sys
-from pathlib import Path
 
-from src.app_paths import data_dir
+from src.app_paths import data_dir, bundle_root
+
+# Nuitka does not set ``sys.frozen`` - compiled modules detect their state
+# via the ``__compiled__`` value injected into each module's globals
+# instead (it is not an importable module). Normalize the flag here so
+# every frozen-mode code path (bundled-resource lookup, the skipped
+# dependency check, restart handling) works. From source the lookup finds
+# nothing and the flag is left at its default.
+if globals().get('__compiled__') is not None:
+    sys.frozen = True
 
 
 def _setup_logging() -> None:
@@ -72,6 +80,12 @@ def _check_dependencies() -> list[str]:
 
     Returns a list of missing package names.
     """
+    # Frozen builds bundle every dependency, so the check cannot fail
+    # there. It must also be skipped under Nuitka: its compiled modules
+    # have no import spec for find_spec() to find, which would report
+    # installed packages as missing.
+    if getattr(sys, 'frozen', False):
+        return []
     import importlib.util
     # cryptography encrypts the API keys on macOS/Linux - without it they fall
     # back to plain text silently - so it is required, not optional.
@@ -152,11 +166,11 @@ def _start_auto_backup() -> None:
 
 
 def main():
-    # Point tiktoken at the vocab files bundled by build.spec so token
-    # counting works offline in the frozen executable (must be set before
-    # tiktoken is first imported).
+    # Point tiktoken at the vocab files bundled by the build script so
+    # token counting works offline in the frozen executable (must be set
+    # before tiktoken is first imported).
     if getattr(sys, 'frozen', False):
-        bundled_cache = Path(getattr(sys, '_MEIPASS', '.')) / 'tiktoken_cache'
+        bundled_cache = bundle_root() / 'tiktoken_cache'
         if bundled_cache.is_dir():
             os.environ.setdefault('TIKTOKEN_CACHE_DIR', str(bundled_cache))
 

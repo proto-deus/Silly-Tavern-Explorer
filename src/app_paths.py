@@ -13,6 +13,27 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 
+def bundle_root() -> Path:
+    """Directory holding the bundled read-only resources.
+
+    Source run: the repository root (parent of ``src/``). Frozen build
+    (Nuitka standalone or onefile): the directory the packer unpacked
+    data files into. Both keep the same relative layout the build script
+    bundles: ``src/resources/...``, ``tiktoken_cache/``,
+    ``spellcheck_data/``.
+    """
+    compiled = globals().get('__compiled__')
+    if compiled is not None:  # Nuitka (compiled modules only)
+        # ``containing_dir`` is the onefile exe's directory, not the
+        # extraction dir, so anchor on the src package instead: in
+        # standalone builds (runtime file-reference mode) its __file__
+        # lives inside the dist/onefile-extraction directory.
+        import src
+
+        return Path(src.__file__).resolve().parent.parent
+    return Path(__file__).resolve().parent.parent
+
+
 def data_dir() -> Path:
     """Root app-data dir; ``ST_EXPLORER_HOME`` overrides for tests/portability.
 

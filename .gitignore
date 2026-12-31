@@ -3,11 +3,10 @@ __pycache__/
 .pytest_cache/
 *.egg-info/
 dist/
+dist-nuitka/
 dist-linux/
-build-linux/
+dist-linux-nuitka/
 build/
-*.spec
-!build.spec
 /STExplorer.exe
 *.exe
 .venv/
@@ -16,4 +15,4 @@ venv/
 changes.txt
 .text/
 scripts/
-dockerfile.linux
+Dockerfile.nuitka

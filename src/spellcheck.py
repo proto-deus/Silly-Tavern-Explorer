@@ -19,7 +19,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from src import vault
-from src.app_paths import data_dir
+from src.app_paths import data_dir, bundle_root
 from src import safe_json
 
 logger = logging.getLogger(__name__)
@@ -98,7 +98,7 @@ def iter_words(text: str) -> Iterator[tuple[int, int, str]]:
 def _dictionary_path() -> Path | None:
     """Locate the frequency dictionary: bundled copy first, then site-packages."""
     if getattr(sys, 'frozen', False):
-        bundled = Path(getattr(sys, '_MEIPASS', '.')) / 'spellcheck_data' / DICT_FILENAME
+        bundled = bundle_root() / 'spellcheck_data' / DICT_FILENAME
         if bundled.is_file():
             return bundled
     try:
