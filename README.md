@@ -12,6 +12,8 @@ Use the pre-built binaries on the releases tab:
 
 **Linux note:** AppImages need FUSE to mount themselves. Ubuntu 22.04+ (and some other modern distros) no longer ship it — install it once with `sudo apt install libfuse2`. Without it, launching does nothing or fails silently; alternatively run `./STExplorer-<version>-x86_64.AppImage --appimage-extract-and-run`, which needs no extra packages.
 
+Or run from source:
+
 ### Prerequisites
 
 - Python 3.11+
