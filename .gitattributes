@@ -1,0 +1,5 @@
+# Shell scripts must stay LF: they run inside the Linux build container,
+# where CRLF makes bash fail with "$'\r': command not found".
+*.sh text eol=lf
+*.py text eol=lf
+*.desktop text eol=lf
