@@ -29,7 +29,7 @@ param(
     # 'onefile' produces a single self-contained exe; 'onedir' a dist folder
     # (also zipped for release).
     [ValidateSet('onefile', 'onedir')]
-    [string]$Mode = 'onefile'
+    [string]$Mode = 'onedir'
 )
 $ErrorActionPreference = 'Stop'
 
