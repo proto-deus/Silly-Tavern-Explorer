@@ -54,7 +54,7 @@ class SystemTemplateDialog(QDialog):
             'send time.'
         )
         hint.setWordWrap(True)
-        hint.setStyleSheet('color: #aaa;')
+        hint.setObjectName('secondaryText')
         layout.addWidget(hint)
 
         row = QHBoxLayout()
@@ -111,7 +111,7 @@ class SystemTemplateDialog(QDialog):
         right.addWidget(self._post_history)
         self._note = QLabel('')
         self._note.setWordWrap(True)
-        self._note.setStyleSheet('color: #888888;')
+        self._note.setObjectName('secondaryText')
         right.addWidget(self._note)
         row.addLayout(right, 2)
         layout.addLayout(row, 1)

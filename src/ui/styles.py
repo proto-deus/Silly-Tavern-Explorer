@@ -2,11 +2,7 @@ import sys
 
 
 def _default_font_family() -> str:
-    """Return the native UI font family for the current platform.
-
-    Qt substitutes automatically when a family is unavailable, so the
-    fallback chain stays safe on unusual installs.
-    """
+    """Return the native UI font family for the current platform."""
     if sys.platform == 'win32':
         return 'Segoe UI'
     if sys.platform == 'darwin':
@@ -29,48 +25,18 @@ def _logical_dpi() -> float:
 
 
 def px_to_pt(px: int) -> int:
-    """Convert a pixel font size to points at the current logical DPI.
-
-    Pure helper (dpi injectable in tests via monkeypatching ``_logical_dpi``).
-    Always returns >= 1 so QFont::setPointSize never receives an invalid value.
-    """
+    """Convert a pixel font size to points at the current logical DPI."""
     dpi = max(1.0, float(_logical_dpi()))
     return max(1, round(int(px) * 72.0 / dpi))
 
 
-def apply_theme(app, font_size: int = 13, theme: str = 'dark') -> None:
-    """Apply the theme and application font for the given size.
-
-    Sets the application-wide default font (so menus, buttons, dialogs,
-    tooltips, and native windows all scale) in addition to the stylesheet,
-    then re-applies the theme at the application level.
-
-    The font uses a *point* size derived from the configured pixel size:
-    a pixel-only font leaves ``QFont.pointSize() == -1``, and Qt-internal
-    code that derives a point-based font from the app font (native file /
-    message dialogs on Windows, tooltip sizing, ...) then trips
-    "QFont::setPointSize: Point size <= 0 (-1)".  Widget-level rendering
-    stays pixel-exact via the stylesheet's ``font-size: Npx`` rule.
-    """
-    from PyQt6.QtGui import QFont
-
-    set_base_font_size(font_size)
-    font = QFont(_default_font_family())
-    font.setPointSize(px_to_pt(font_size))
-    app.setFont(font)
-    app.setStyleSheet(get_theme(theme, font_size))
-
-
-# The configured base font size. Widgets that want secondary/heading text call
-# ui_font_px() instead of hardcoding a pixel size: a widget's own stylesheet
-# takes precedence over the application-wide `QWidget { font-size }` rule, so
-# a literal `font-size: 11px` silently ignored the View > Font Size setting for
-# that widget.
+# The configured base font size. Secondary and heading text is derived from it
+# so View > Font Size continues to scale the whole interface.
 _base_font_size = 13
+_current_theme = 'dark'
 
 
 def set_base_font_size(size: int) -> None:
-    """Record the configured base font size used by :func:`ui_font_px`."""
     global _base_font_size
     _base_font_size = max(6, int(size))
 
@@ -79,162 +45,358 @@ def base_font_size() -> int:
     return _base_font_size
 
 
-def ui_font_px(delta: int = 0) -> int:
-    """Return a per-widget font size that tracks the global Font Size setting.
+def current_theme() -> str:
+    return _current_theme
 
-    *delta* shifts it relative to the configured base, so secondary text stays
-    proportionally smaller (e.g. ``ui_font_px(-2)``). Never returns less than
-    7px, which would be unreadable.
-    """
+
+def ui_font_px(delta: int = 0) -> int:
+    """Return a per-widget font size that tracks the global font setting."""
     return max(7, _base_font_size + delta)
 
 
-def _arrow_path(name: str) -> str:
-    """Absolute POSIX-style path of a bundled arrow image.
+def apply_theme(app, font_size: int = 13, theme: str = 'dark') -> None:
+    """Apply the palette, application font, and shared component styling."""
+    global _current_theme
+    from PyQt6.QtGui import QColor, QFont, QPalette
 
-    Works both from source and frozen (Nuitka unpacks the icons directory
-    under the bundle root with the same relative layout).
-    """
+    _current_theme = 'light' if str(theme).strip().lower() == 'light' else 'dark'
+    set_base_font_size(font_size)
+    font = QFont(_default_font_family())
+    # Use the native family rather than an optional download: every widget,
+    # native dialog, and tooltip then shares a reliable system font.
+    font.setPointSize(px_to_pt(font_size))
+    app.setFont(font)
+
+    colours = palette_for(_current_theme)
+    palette = QPalette()
+    roles = {
+        QPalette.ColorRole.Window: colours['bg'],
+        QPalette.ColorRole.WindowText: colours['fg'],
+        QPalette.ColorRole.Base: colours['input'],
+        QPalette.ColorRole.AlternateBase: colours['bg_alt'],
+        QPalette.ColorRole.Text: colours['fg'],
+        QPalette.ColorRole.Button: colours['panel'],
+        QPalette.ColorRole.ButtonText: colours['fg'],
+        QPalette.ColorRole.BrightText: colours['fg_bright'],
+        QPalette.ColorRole.Highlight: colours['accent'],
+        QPalette.ColorRole.HighlightedText: colours['on_accent'],
+        QPalette.ColorRole.ToolTipBase: colours['panel'],
+        QPalette.ColorRole.ToolTipText: colours['fg'],
+        QPalette.ColorRole.PlaceholderText: colours['fg_muted'],
+        QPalette.ColorRole.Link: colours['accent'],
+        QPalette.ColorRole.LinkVisited: colours['accent_hover'],
+    }
+    for role, colour in roles.items():
+        palette.setColor(role, QColor(colour))
+    for role in (
+        QPalette.ColorRole.WindowText,
+        QPalette.ColorRole.Text,
+        QPalette.ColorRole.ButtonText,
+    ):
+        palette.setColor(
+            QPalette.ColorGroup.Disabled, role, QColor(colours['muted_dim']),
+        )
+    app.setPalette(palette)
+    app.setStyleSheet(get_theme(_current_theme, font_size))
+
+
+def _arrow_path(name: str) -> str:
+    """Absolute POSIX-style path of a bundled control image."""
     from src.app_paths import bundle_root
 
     return (bundle_root() / 'src' / 'resources' / 'icons' / name).as_posix()
 
 
-#: Colour palettes for the built-in themes.  The stylesheet itself is a
-#: single template; only the palette changes between the themes, so a new
-#: theme never needs a copy of the 300-line QSS.
-DARK_PALETTE = {'bg': '#1e1e1e', 'bg_alt': '#252525', 'panel': '#2a2a2a', 'bg_deep': '#1a1a1a', 'border_dim': '#3a3a3a', 'border': '#3d3d3d', 'border_strong': '#444444', 'border_subtle': '#333333', 'muted': '#555555', 'muted_dim': '#666666', 'fg': '#e0e0e0', 'fg_dim': '#d0d0d0', 'fg_alt': '#cccccc', 'fg_muted': '#aaaaaa', 'fg_bright': '#ffffff', 'hover': '#3a3f4b', 'select': '#3a5068', 'accent_dim': '#4a5060', 'accent': '#5b9bd5', 'ok_dim': '#2a5a3a', 'ok': '#4a8a5a', 'ok_border': '#3a6a4a', 'ok_fg': '#5a9a6a', 'input': '#2a3040', 'scroll_track': '#111111', 'scroll_handle': '#8a8a8a', 'scroll_handle_hover': '#b4b4b4'}
+# One semantic token set drives Qt widgets and custom-painted components.
+# The base background values remain stable for compatibility with portable
+# configurations and existing theme regression tests.
+DARK_PALETTE = {
+    'bg': '#1e1e1e',
+    'bg_alt': '#24262b',
+    'panel': '#292c32',
+    'bg_deep': '#17191d',
+    'border_dim': '#34383f',
+    'border': '#3b4049',
+    'border_strong': '#4a515d',
+    'border_subtle': '#30343b',
+    'muted': '#697386',
+    'muted_dim': '#818b9b',
+    'fg': '#e9ebf1',
+    'fg_dim': '#d5d9e2',
+    'fg_alt': '#c7cdd8',
+    'fg_muted': '#a3adbd',
+    'fg_bright': '#ffffff',
+    'hover': '#343943',
+    'select': '#333e5b',
+    'accent_dim': '#56638e',
+    'accent': '#8a9bff',
+    'accent_hover': '#a4b1ff',
+    'accent_soft': '#303854',
+    'on_accent': '#12162a',
+    'ok_dim': '#293f38',
+    'ok': '#62b895',
+    'ok_border': '#3d725e',
+    'ok_fg': '#8bd2b4',
+    'warning': '#e7b75f',
+    'danger': '#f0959d',
+    'danger_soft': '#472f36',
+    'assistant': '#e7ad78',
+    'input': '#22262c',
+    'scroll_track': '#121417',
+    'scroll_handle': '#9aa3b2',
+    'scroll_handle_hover': '#c3cad5',
+}
 
-LIGHT_PALETTE = {'bg': '#f4f4f4', 'bg_alt': '#eaeaea', 'panel': '#ffffff', 'bg_deep': '#e0e0e0', 'border_dim': '#d6d6d6', 'border': '#cccccc', 'border_strong': '#b4b4b4', 'border_subtle': '#dcdcdc', 'muted': '#9a9a9a', 'muted_dim': '#8a8a8a', 'fg': '#1e1e1e', 'fg_dim': '#333333', 'fg_alt': '#444444', 'fg_muted': '#666666', 'fg_bright': '#000000', 'hover': '#dde4ee', 'select': '#cfe0f2', 'accent_dim': '#9db4cf', 'accent': '#1f6fc0', 'ok_dim': '#dcecdc', 'ok': '#2e7d32', 'ok_border': '#a8d5ab', 'ok_fg': '#1b5e20', 'input': '#ffffff', 'scroll_track': '#d8d8d8', 'scroll_handle': '#707070', 'scroll_handle_hover': '#545454'}
+LIGHT_PALETTE = {
+    'bg': '#f4f4f4',
+    'bg_alt': '#eceff4',
+    'panel': '#ffffff',
+    'bg_deep': '#f7f8fb',
+    'border_dim': '#dce1e9',
+    'border': '#d4dbe5',
+    'border_strong': '#bdc7d5',
+    'border_subtle': '#e7ebf1',
+    'muted': '#8994a5',
+    'muted_dim': '#778295',
+    'fg': '#202634',
+    'fg_dim': '#343d4e',
+    'fg_alt': '#465165',
+    'fg_muted': '#626e81',
+    'fg_bright': '#111624',
+    'hover': '#edf0f6',
+    'select': '#e2e7fb',
+    'accent_dim': '#c5cdf5',
+    'accent': '#5364d9',
+    'accent_hover': '#4052c2',
+    'accent_soft': '#e9ecff',
+    'on_accent': '#ffffff',
+    'ok_dim': '#e2f2e9',
+    'ok': '#267a55',
+    'ok_border': '#a9d5bd',
+    'ok_fg': '#1c6545',
+    'warning': '#966510',
+    'danger': '#c43f50',
+    'danger_soft': '#fbeaec',
+    'assistant': '#995a25',
+    'input': '#ffffff',
+    'scroll_track': '#e3e7ed',
+    'scroll_handle': '#667085',
+    'scroll_handle_hover': '#424d60',
+}
 
-#: The stylesheet template.  ``$token`` placeholders are replaced with the
-#: palette colours; ``string.Template`` is used because CSS braces would
-#: break ``str.format``.
+
 _THEME_TEMPLATE = """
-QMainWindow {
+/* ---- Foundation ------------------------------------------------------- */
+QMainWindow, QDialog, QMessageBox, QWidget#appRoot {
     background-color: $bg;
+    color: $fg;
 }
 
 QWidget {
-    background-color: $bg;
     color: $fg;
     font-size: __FONT_SIZE__px;
 }
 
+QLabel {
+    background-color: transparent;
+}
+
+QLabel#pageTitle {
+    color: $fg_bright;
+    font-size: __TITLE_SIZE__px;
+    font-weight: 700;
+}
+
+QLabel#sectionTitle {
+    color: $fg;
+    font-size: __SECTION_SIZE__px;
+    font-weight: 600;
+}
+
+QLabel#secondaryText, QLabel[textRole="secondary"] {
+    color: $fg_muted;
+}
+
+QLabel#accentText, QLabel[textRole="accent"] {
+    color: $accent;
+    font-weight: 600;
+}
+
+QLabel[textRole="warning"] {
+    color: $warning;
+}
+
+QLabel[textRole="danger"] {
+    color: $danger;
+}
+
+QLabel[textRole="success"] {
+    color: $ok;
+}
+
+QLabel#brandLabel {
+    color: $fg_bright;
+    font-size: __SECTION_SIZE__px;
+    font-weight: 700;
+    padding: 0 12px;
+}
+
+QWidget[surface="panel"], QFrame[surface="panel"] {
+    background-color: $panel;
+    border: 1px solid $border_dim;
+    border-radius: 10px;
+}
+
+QWidget[surface="subtle"], QFrame[surface="subtle"] {
+    background-color: $bg_alt;
+    border: 1px solid $border_dim;
+    border-radius: 10px;
+}
+
+/* ---- Menus ------------------------------------------------------------ */
 QMenuBar {
     background-color: $bg;
-    color: $fg;
-    padding: 2px;
+    color: $fg_dim;
+    padding: 4px 8px 2px;
+    border-bottom: 1px solid $border_subtle;
 }
 
 QMenuBar::item {
     background-color: transparent;
-    padding: 6px 14px;
+    padding: 6px 11px;
+    border-radius: 5px;
 }
 
-QMenuBar::item:selected {
+QMenuBar::item:selected, QMenuBar::item:pressed {
     background-color: $hover;
-    border-radius: 4px;
+    color: $fg_bright;
 }
 
 QMenu {
     background-color: $panel;
     color: $fg;
     border: 1px solid $border_strong;
+    border-radius: 8px;
+    padding: 6px;
 }
 
 QMenu::item {
-    padding: 6px 28px 6px 20px;
+    padding: 8px 30px 8px 22px;
+    border-radius: 5px;
 }
 
 QMenu::item:selected {
     background-color: $select;
+    color: $fg_bright;
 }
 
-/* Checkable menu items (the multi-select collection dropdown) need a
-   checkbox that is visible on the dark menu background. */
+QMenu::item:disabled {
+    color: $muted_dim;
+}
+
 QMenu::indicator {
-    width: 14px;
-    height: 14px;
+    width: 15px;
+    height: 15px;
     margin-left: 2px;
     border: 1px solid $muted;
-    border-radius: 3px;
-    background-color: $panel;
+    border-radius: 4px;
+    background-color: $input;
 }
 
 QMenu::indicator:checked {
     background-color: $accent;
     border: 1px solid $accent;
+    image: url("__CHECK__");
 }
 
 QMenu::separator {
     height: 1px;
     background-color: $border_dim;
-    margin: 4px 8px;
+    margin: 6px 9px;
 }
 
+/* ---- Navigation tabs ------------------------------------------------- */
 QTabWidget::pane {
-    border: 1px solid $border_dim;
-    background-color: $bg_alt;
+    border: none;
+    background-color: transparent;
+}
+
+QTabBar {
+    background-color: $bg;
+    qproperty-drawBase: 0;
 }
 
 QTabBar::tab {
-    background-color: $panel;
+    background-color: transparent;
     color: $fg_muted;
-    border: 1px solid $border_dim;
-    border-bottom: none;
-    padding: 8px 20px;
-    margin-right: 2px;
-    border-top-left-radius: 4px;
-    border-top-right-radius: 4px;
+    border: 1px solid transparent;
+    padding: 9px 15px;
+    margin: 4px 2px 7px;
+    border-radius: 7px;
+    font-weight: 600;
 }
 
 QTabBar::tab:selected {
-    background-color: $bg_alt;
-    color: $fg;
-    border-bottom: 2px solid $accent;
+    background-color: $accent_soft;
+    color: $accent;
+    border-color: $accent_dim;
 }
 
 QTabBar::tab:hover:!selected {
-    background-color: $border_subtle;
-    color: $fg_alt;
+    background-color: $hover;
+    color: $fg;
 }
 
-QGroupBox {
-    border: 1px solid $border_dim;
-    border-radius: 6px;
-    margin-top: 12px;
-    padding-top: 16px;
-    font-weight: bold;
-    color: $fg_alt;
+QTabBar::tab:focus {
+    border-color: $accent;
 }
 
-QGroupBox::title {
-    subcontrol-origin: margin;
-    subcontrol-position: top left;
-    padding: 0 8px;
-    color: $fg_muted;
+QTabBar::tab:disabled {
+    background-color: transparent;
+    color: $muted_dim;
 }
 
-QLineEdit, QComboBox {
-    background-color: $panel;
+/* ---- Inputs ----------------------------------------------------------- */
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit, QKeySequenceEdit {
+    background-color: $input;
     border: 1px solid $border_strong;
-    border-radius: 4px;
-    padding: 5px 8px;
+    border-radius: 7px;
+    padding: 6px 10px;
+    min-height: 20px;
     color: $fg;
     selection-background-color: $accent;
+    selection-color: $on_accent;
 }
 
-QLineEdit:focus, QComboBox:focus {
+QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {
+    border-color: $muted_dim;
+}
+
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus,
+QDateEdit:focus, QKeySequenceEdit:focus {
     border: 1px solid $accent;
+}
+
+QLineEdit#searchInput {
+    padding: 8px 12px;
+    min-height: 22px;
+    border-radius: 8px;
+}
+
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled,
+QDoubleSpinBox:disabled, QDateEdit:disabled, QTextEdit:disabled,
+QPlainTextEdit:disabled {
+    background-color: $bg_alt;
+    border: 1px solid $border_dim;
+    color: $muted_dim;
 }
 
 QComboBox::drop-down {
     subcontrol-origin: padding;
     subcontrol-position: top right;
-    width: 22px;
+    width: 28px;
     border: none;
-    padding-right: 8px;
+    padding-right: 7px;
 }
 
 QComboBox::down-arrow {
@@ -246,34 +408,117 @@ QComboBox::down-arrow {
 QComboBox QAbstractItemView {
     background-color: $panel;
     border: 1px solid $border_strong;
+    border-radius: 6px;
+    padding: 4px;
     color: $fg;
     selection-background-color: $select;
+    selection-color: $fg_bright;
 }
 
-/* The multi-select collection dropdown is a QToolButton standing in for a
-   combo: give it the combo's look, not the push-button's.  Text sits at
-   the left edge like a combo's, which matters in the sidebar where the
-   button is stretched to the column width. */
-QToolButton {
-    background-color: $panel;
-    border: 1px solid $border_strong;
-    border-radius: 4px;
-    padding: 5px 8px;
-    color: $fg;
-    text-align: left;
+QTextEdit, QPlainTextEdit {
+    background-color: $input;
+    border: 1px solid $border_dim;
+    border-radius: 8px;
+    padding: 8px;
+    color: $fg_dim;
+    selection-background-color: $accent;
+    selection-color: $on_accent;
 }
 
-QToolButton:hover {
-    background-color: $hover;
-    border: 1px solid $muted_dim;
+QTextEdit:hover, QPlainTextEdit:hover {
+    border-color: $border_strong;
 }
 
-QToolButton:focus {
+QTextEdit:focus, QPlainTextEdit:focus {
     border: 1px solid $accent;
 }
 
-QToolButton:pressed, QToolButton::menu-button:pressed {
-    background-color: $input;
+/* ---- Buttons ---------------------------------------------------------- */
+QPushButton, QToolButton {
+    background-color: $panel;
+    border: 1px solid $border_strong;
+    border-radius: 7px;
+    padding: 7px 13px;
+    min-height: 20px;
+    color: $fg_dim;
+    font-weight: 600;
+    text-align: left;
+}
+
+QPushButton {
+    text-align: center;
+}
+
+QPushButton:hover, QToolButton:hover {
+    background-color: $hover;
+    border-color: $muted_dim;
+    color: $fg_bright;
+}
+
+QPushButton:focus, QToolButton:focus {
+    border: 1px solid $accent;
+}
+
+QPushButton:pressed, QToolButton:pressed {
+    background-color: $accent_soft;
+    border-color: $accent_dim;
+}
+
+QPushButton:disabled, QToolButton:disabled {
+    background-color: $bg_alt;
+    color: $muted_dim;
+    border: 1px solid $border_dim;
+}
+
+QPushButton:checked, QToolButton:checked {
+    background-color: $accent_soft;
+    color: $accent;
+    border: 1px solid $accent_dim;
+}
+
+QPushButton[role="primary"], QToolButton[role="primary"] {
+    background-color: $accent;
+    color: $on_accent;
+    border: 1px solid $accent;
+}
+
+QPushButton[role="primary"]:hover, QToolButton[role="primary"]:hover {
+    background-color: $accent_hover;
+    color: $on_accent;
+    border-color: $accent_hover;
+}
+
+QPushButton[role="primary"]:disabled, QToolButton[role="primary"]:disabled {
+    background-color: $accent_dim;
+    color: $fg_muted;
+    border-color: $accent_dim;
+}
+
+QPushButton[role="danger"] {
+    background-color: $danger_soft;
+    color: $danger;
+    border: 1px solid $danger_soft;
+}
+
+QPushButton[role="danger"]:hover {
+    border-color: $danger;
+    color: $danger;
+}
+
+QPushButton[role="ghost"], QToolButton[role="ghost"] {
+    background-color: transparent;
+    color: $fg_muted;
+    border: 1px solid transparent;
+}
+
+QPushButton[role="ghost"]:hover, QToolButton[role="ghost"]:hover {
+    background-color: $hover;
+    color: $fg;
+    border-color: transparent;
+}
+
+QToolButton {
+    text-align: left;
 }
 
 QToolButton::menu-indicator {
@@ -282,80 +527,310 @@ QToolButton::menu-indicator {
     height: 6px;
     subcontrol-origin: padding;
     subcontrol-position: center right;
-    padding-right: 6px;
+    padding-right: 7px;
 }
 
-QTextEdit, QPlainTextEdit {
-    background-color: $bg_deep;
-    border: 1px solid $border_dim;
-    border-radius: 4px;
-    padding: 4px;
+QToolButton#themeToggle {
+    min-width: 20px;
+    padding: 7px;
+}
+
+QDialogButtonBox QPushButton {
+    min-width: 76px;
+}
+
+/* ---- Checkboxes and radio buttons ------------------------------------ */
+QCheckBox, QRadioButton {
+    spacing: 8px;
+    background-color: transparent;
     color: $fg_dim;
-    selection-background-color: $accent;
 }
 
-QTextEdit:focus, QPlainTextEdit:focus {
+QCheckBox::indicator {
+    width: 16px;
+    height: 16px;
+    border: 1px solid $muted;
+    border-radius: 4px;
+    background-color: $input;
+}
+
+QCheckBox::indicator:hover, QRadioButton::indicator:hover {
+    border-color: $accent;
+}
+
+QCheckBox::indicator:checked {
+    background-color: $accent;
     border: 1px solid $accent;
+    image: url("__CHECK__");
 }
 
-QPushButton {
+QCheckBox:disabled, QRadioButton:disabled {
+    color: $muted_dim;
+}
+
+QRadioButton:checked {
+    color: $fg_bright;
+    font-weight: 600;
+}
+
+QRadioButton::indicator {
+    width: 16px;
+    height: 16px;
+    border-radius: 8px;
+}
+
+QRadioButton::indicator:checked {
+    background-color: $accent;
+    border: 2px solid $accent;
+    image: url("__RADIO_CHECK__");
+}
+
+QRadioButton::indicator:unchecked {
+    background-color: $input;
+    border: 2px solid $muted;
+}
+
+/* Filter labels retain their compact chip treatment. */
+QCheckBox#filterChip {
     background-color: $hover;
     border: 1px solid $muted;
     border-radius: 4px;
-    padding: 6px 16px;
+    padding: 2px 10px;
     color: $fg;
     font-weight: bold;
 }
 
-QPushButton:hover {
-    background-color: $accent_dim;
-    border: 1px solid $muted_dim;
+QCheckBox#filterChip:checked {
+    background-color: $accent_soft;
+    color: $accent;
+    border-color: $accent;
 }
 
-QPushButton:focus {
-    border: 1px solid $accent;
-}
-
-QPushButton:checked {
-    background-color: $ok_dim;
-    border: 1px solid $ok;
-}
-
-QPushButton:checked:hover {
-    background-color: $ok_border;
-    border: 1px solid $ok_fg;
-}
-
-QPushButton:pressed {
-    background-color: $input;
-}
-
-QPushButton:disabled {
+QLabel#filterChip {
     background-color: $panel;
-    color: $muted_dim;
-    border: 1px solid $border_dim;
+    border: 1px solid $border_strong;
+    border-radius: 4px;
+    padding: 2px 10px;
+    color: $fg;
+    font-weight: bold;
 }
 
+/* ---- Groups and collapsible editor sections -------------------------- */
+QGroupBox {
+    background-color: $panel;
+    border: 1px solid $border_dim;
+    border-radius: 10px;
+    margin-top: 15px;
+    padding: 18px 12px 12px;
+    font-weight: 600;
+    color: $fg;
+}
+
+QGroupBox::title {
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    left: 10px;
+    padding: 0 6px;
+    color: $fg_muted;
+    background-color: $bg;
+}
+
+CollapsibleSection {
+    background-color: $panel;
+    border: 1px solid $border_dim;
+    border-radius: 9px;
+}
+
+QPushButton#sectionHeader {
+    background-color: transparent;
+    border: none;
+    border-radius: 8px;
+    padding: 11px 12px;
+    text-align: left;
+    color: $fg;
+    font-weight: 600;
+}
+
+QPushButton#sectionHeader:hover {
+    background-color: $hover;
+    color: $accent;
+}
+
+QWidget#sectionContent {
+    background-color: transparent;
+}
+
+/* ---- Card grid and character picker ---------------------------------- */
+QWidget#cardThumbnail {
+    background-color: $panel;
+    border: 1px solid $border_dim;
+    border-radius: 10px;
+}
+
+QWidget#cardThumbnail:hover {
+    background-color: $hover;
+    border-color: $border_strong;
+}
+
+QWidget#cardThumbnail[selected="true"] {
+    background-color: $accent_soft;
+    border: 2px solid $accent;
+}
+
+QLabel#cardImage {
+    background-color: $bg_deep;
+    border: none;
+    border-radius: 7px;
+    color: $fg_muted;
+}
+
+QLabel#cardName {
+    background-color: transparent;
+    color: $fg;
+    font-weight: 600;
+}
+
+QLabel#cardMeta {
+    background-color: transparent;
+    color: $fg_muted;
+    font-size: __SMALL_SIZE__px;
+}
+
+QWidget#characterSidebar {
+    background-color: $panel;
+    border-right: 1px solid $border_dim;
+}
+
+QWidget#libraryGrid, QWidget#libraryGridContents {
+    background-color: transparent;
+}
+
+QScrollArea#detailTagsScroll,
+QScrollArea#detailTagsScroll > QWidget > QWidget {
+    background-color: transparent;
+}
+
+QWidget#emptyState {
+    background-color: $bg_alt;
+    border: 1px dashed $border_strong;
+    border-radius: 12px;
+}
+
+QLabel#imagePreview {
+    background-color: $bg_deep;
+    color: $fg_muted;
+    border: 1px dashed $border_strong;
+    border-radius: 8px;
+}
+
+QWidget#gridSeparator {
+    background-color: $border_dim;
+}
+
+/* ---- Tags and chat ---------------------------------------------------- */
+QWidget#tagChip {
+    background-color: $accent_soft;
+    border: 1px solid $accent_dim;
+    border-radius: 10px;
+}
+
+QLabel#tagText {
+    color: $fg_dim;
+    background-color: transparent;
+}
+
+QPushButton#tagRemove {
+    background-color: transparent;
+    color: $fg_muted;
+    border: none;
+    padding: 0;
+    min-height: 0;
+}
+
+QPushButton#tagRemove:hover {
+    background-color: transparent;
+    color: $danger;
+}
+
+QFrame#chat_bubble {
+    background-color: $panel;
+    border: 1px solid $border_dim;
+    border-radius: 11px;
+}
+
+QFrame#chat_bubble[role="user"] {
+    background-color: $accent_soft;
+    border-color: $accent_dim;
+}
+
+/* ---- Item views ------------------------------------------------------- */
+QAbstractItemView, QListWidget, QTreeWidget, QTableWidget,
+QListView, QTreeView, QTableView {
+    background-color: $bg_deep;
+    alternate-background-color: $bg_alt;
+    border: 1px solid $border_dim;
+    border-radius: 8px;
+    color: $fg;
+    selection-background-color: $select;
+    selection-color: $fg_bright;
+    outline: none;
+}
+
+QListWidget::item, QTreeWidget::item, QTableWidget::item {
+    padding: 6px;
+    color: $fg;
+    border-radius: 5px;
+}
+
+QListWidget::item:hover, QTreeWidget::item:hover, QTableWidget::item:hover {
+    background-color: $hover;
+}
+
+QListWidget::item:selected, QTreeWidget::item:selected, QTableWidget::item:selected {
+    background-color: $select;
+    color: $fg_bright;
+}
+
+QListWidget::item:disabled, QTreeWidget::item:disabled {
+    color: $muted_dim;
+}
+
+QHeaderView::section {
+    background-color: $panel;
+    color: $fg_muted;
+    border: none;
+    border-right: 1px solid $border_dim;
+    border-bottom: 1px solid $border_dim;
+    padding: 7px 8px;
+    font-weight: 600;
+}
+
+QHeaderView::section:hover {
+    background-color: $hover;
+}
+
+QTableCornerButton::section {
+    background-color: $panel;
+    border: none;
+}
+
+/* ---- Scrolling and splitters ----------------------------------------- */
 QScrollArea {
     border: none;
     background-color: transparent;
 }
 
-/* Scroll bars: wide enough to grab, with a recessed dark groove and a
-   handle far brighter (dark theme) / far darker (light theme) than the
-   track, so the pill's size and position read at a glance.  The handle
-   steps further toward the foreground on hover and takes the accent
-   colour while dragged. */
 QScrollBar:vertical {
     background-color: $scroll_track;
     width: 14px;
     margin: 0;
+    border-radius: 7px;
 }
 
 QScrollBar::handle:vertical {
     background-color: $scroll_handle;
     border-radius: 5px;
-    min-height: 30px;
+    min-height: 32px;
     margin: 2px;
 }
 
@@ -371,9 +846,6 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
     height: 0;
 }
 
-/* The page areas (the groove above/below the handle) must be explicitly
-   cleared: Qt otherwise lets the platform style paint them, which on
-   Windows leaves a light gray band where the themed groove should be. */
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
     background: none;
     border: none;
@@ -383,12 +855,13 @@ QScrollBar:horizontal {
     background-color: $scroll_track;
     height: 14px;
     margin: 0;
+    border-radius: 7px;
 }
 
 QScrollBar::handle:horizontal {
     background-color: $scroll_handle;
     border-radius: 5px;
-    min-width: 30px;
+    min-width: 32px;
     margin: 2px;
 }
 
@@ -425,78 +898,34 @@ QSplitter::handle:vertical {
     height: 2px;
 }
 
-QLabel {
-    background-color: transparent;
+QSplitter::handle:hover {
+    background-color: $accent_dim;
 }
 
-QRadioButton {
-    spacing: 6px;
-    color: $fg_dim;
-    background-color: transparent;
-}
-
-QRadioButton:checked {
-    color: $fg_bright;
-    font-weight: bold;
-}
-
-QRadioButton::indicator {
-    width: 16px;
-    height: 16px;
-}
-
-QRadioButton::indicator:checked {
-    background-color: $accent;
-    border: 2px solid $accent;
-    border-radius: 8px;
-}
-
-QRadioButton::indicator:unchecked {
-    background-color: $panel;
-    border: 2px solid $muted;
-    border-radius: 8px;
-}
-
-QDoubleSpinBox, QSpinBox {
-    background-color: $panel;
-    border: 1px solid $border_strong;
-    border-radius: 4px;
-    padding: 4px 8px;
-    color: $fg;
-}
-
-/* Style the spin box buttons explicitly: without this, the native
-   windows11 style lays the buttons out side by side while the stylesheet
-   box model sizes the line-edit child across their left half, so real
-   mouse clicks on the visible up arrow land on the editor and do nothing. */
+/* ---- Spin boxes ------------------------------------------------------- */
 QSpinBox::up-button, QDoubleSpinBox::up-button {
     subcontrol-origin: border;
     subcontrol-position: top right;
-    width: 18px;
+    width: 19px;
     border: none;
-    border-left: 1px solid $border_strong;
-    background-color: $border_subtle;
-    border-top-right-radius: 4px;
+    border-left: 1px solid $border_dim;
+    background-color: $bg_alt;
+    border-top-right-radius: 6px;
 }
 
 QSpinBox::down-button, QDoubleSpinBox::down-button {
     subcontrol-origin: border;
     subcontrol-position: bottom right;
-    width: 18px;
+    width: 19px;
     border: none;
-    border-left: 1px solid $border_strong;
-    background-color: $border_subtle;
-    border-bottom-right-radius: 4px;
+    border-left: 1px solid $border_dim;
+    background-color: $bg_alt;
+    border-bottom-right-radius: 6px;
 }
 
 QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover,
 QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover {
-    background-color: $border;
-}
-
-QSpinBox::up-button:pressed, QDoubleSpinBox::up-button:pressed,
-QSpinBox::down-button:pressed, QDoubleSpinBox::down-button:pressed {
-    background-color: $panel;
+    background-color: $hover;
 }
 
 QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {
@@ -511,124 +940,11 @@ QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {
     height: 6px;
 }
 
-QDoubleSpinBox:focus, QSpinBox:focus {
-    border: 1px solid $accent;
-}
-
-QMessageBox {
-    background-color: $bg_alt;
-}
-
-QDialog {
-    background-color: $bg_alt;
-}
-
-QDialogButtonBox {
-    background-color: transparent;
-}
-
-QToolTip {
-    background-color: $panel;
-    color: $fg;
-    border: 1px solid $border_strong;
-    padding: 4px;
-}
-
-/* --- Check boxes ------------------------------------------------------ */
-
-QCheckBox {
-    spacing: 6px;
-    background-color: transparent;
-    color: $fg_dim;
-}
-
-QCheckBox::indicator {
-    width: 16px;
-    height: 16px;
-    border: 1px solid $muted;
-    border-radius: 3px;
-    background-color: $panel;
-}
-
-QCheckBox::indicator:hover {
-    border: 1px solid $accent;
-}
-
-QCheckBox::indicator:checked {
-    background-color: $accent;
-    border: 1px solid $accent;
-}
-
-QCheckBox:focus {
-    color: $fg_bright;
-}
-
-QCheckBox:disabled {
-    color: $muted_dim;
-}
-
-/* --- Item views (lists, trees, tables) -------------------------------- */
-
-QAbstractItemView {
-    background-color: $bg_deep;
-    alternate-background-color: $bg_alt;
-    border: 1px solid $border_dim;
-    border-radius: 4px;
-    color: $fg;
-    selection-background-color: $select;
-    selection-color: $fg_bright;
-    outline: none;
-}
-
-QListWidget, QTreeWidget, QTableWidget,
-QListView, QTreeView, QTableView {
-    background-color: $bg_deep;
-    alternate-background-color: $bg_alt;
-    border: 1px solid $border_dim;
-    border-radius: 4px;
-    color: $fg;
-    selection-background-color: $select;
-    selection-color: $fg_bright;
-    outline: none;
-}
-
-QListWidget::item, QTreeWidget::item, QTableWidget::item {
-    padding: 3px;
-    color: $fg;
-}
-
-QListWidget::item:hover, QTreeWidget::item:hover, QTableWidget::item:hover {
-    background-color: $hover;
-}
-
-QListWidget::item:selected, QTreeWidget::item:selected, QTableWidget::item:selected {
-    background-color: $select;
-    color: $fg_bright;
-}
-
-QListWidget::item:disabled, QTreeWidget::item:disabled {
-    color: $muted_dim;
-}
-
-QHeaderView::section {
-    background-color: $panel;
-    color: $fg_muted;
-    border: none;
-    border-right: 1px solid $border_dim;
-    border-bottom: 1px solid $border_dim;
-    padding: 4px 6px;
-}
-
-QHeaderView::section:hover {
-    background-color: $border_subtle;
-}
-
-/* --- Progress and the status bar -------------------------------------- */
-
+/* ---- Feedback and native helpers ------------------------------------- */
 QProgressBar {
     background-color: $bg_deep;
     border: 1px solid $border_dim;
-    border-radius: 4px;
+    border-radius: 6px;
     color: $fg;
     text-align: center;
     min-height: 18px;
@@ -636,124 +952,98 @@ QProgressBar {
 
 QProgressBar::chunk {
     background-color: $accent;
-    border-radius: 3px;
+    border-radius: 5px;
 }
 
 QStatusBar {
     background-color: $bg_alt;
     border-top: 1px solid $border_dim;
     color: $fg_muted;
+    padding: 2px 6px;
 }
 
 QStatusBar::item {
     border: none;
 }
 
-QFrame[frameShape="4"] {
-    background-color: $accent;
-}
-
-/* --- Library filter chips and dividers -------------------------------- */
-
-/* The clickable chips (Full text, Fuzzy, Favorites only) dress like the
-   push buttons they sit next to.  The non-clickable row labels (Sort:,
-   Collection:, ...) get the dropdown look instead, so a label can no
-   longer be mistaken for a button that does something. */
-QCheckBox#filterChip {
-    background-color: $hover;
-    border: 1px solid $muted;
-    border-radius: 4px;
-    /* Vertical padding stays small: the chip's height is fixed to the
-       push-button height at runtime, and the checkbox indicator needs the
-       leftover room not to clip. */
-    padding: 2px 10px;
-    color: $fg;
-    font-weight: bold;
-}
-
-QLabel#filterChip {
-    background-color: $panel;
-    border: 1px solid $border_strong;
-    border-radius: 4px;
-    padding: 2px 10px;
-    color: $fg;
-    font-weight: bold;
-}
-
-QWidget#gridSeparator {
-    background-color: $border_dim;
-}
-
-/* --- Focus and disabled states ---------------------------------------- */
-
-QPushButton:focus {
-    border: 1px solid $accent;
-}
-
-QTabBar::tab:focus {
-    color: $fg_bright;
-}
-
-QTabBar::tab:disabled {
-    background-color: $bg;
-    color: $muted_dim;
-}
-
-QMenu::item:disabled {
-    color: $muted_dim;
-}
-
-QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled,
-QDoubleSpinBox:disabled, QTextEdit:disabled, QPlainTextEdit:disabled {
+QToolBar {
     background-color: $bg_alt;
-    border: 1px solid $border_dim;
-    color: $muted_dim;
+    border: none;
+    spacing: 6px;
+    padding: 6px;
+}
+
+QToolTip {
+    background-color: $panel;
+    color: $fg;
+    border: 1px solid $border_strong;
+    border-radius: 5px;
+    padding: 6px 8px;
+}
+
+QSlider::groove:horizontal {
+    height: 4px;
+    background-color: $border_dim;
+    border-radius: 2px;
+}
+
+QSlider::sub-page:horizontal {
+    background-color: $accent;
+    border-radius: 2px;
+}
+
+QSlider::handle:horizontal {
+    background-color: $accent;
+    border: 2px solid $panel;
+    width: 16px;
+    height: 16px;
+    margin: -7px 0;
+    border-radius: 9px;
+}
+
+QSlider::handle:horizontal:hover {
+    background-color: $accent_hover;
+}
+
+QFrame[frameShape="4"], QFrame[frameShape="5"] {
+    background-color: $border_dim;
 }
 """
 
 
 def get_theme(theme: str = 'dark', font_size: int = 13) -> str:
-    """Return the stylesheet for *theme* with the given base font size.
-
-    Args:
-        theme: ``'dark'`` or ``'light'``.  An unknown name falls back to
-            ``'dark'`` so a bad setting can never leave the app unstyled.
-        font_size: the base pixel font size.
-
-    Returns:
-        The complete Qt stylesheet.
-    """
+    """Return the complete Qt stylesheet for *theme* and *font_size*."""
     palette = LIGHT_PALETTE if str(theme).strip().lower() == 'light' else DARK_PALETTE
     from string import Template
+
     css = Template(_THEME_TEMPLATE).safe_substitute(palette)
-    return (css.replace('__FONT_SIZE__', str(font_size))
-               .replace('__SPIN_ARROW_UP__', _arrow_path('spin_arrow_up.png'))
-               .replace('__SPIN_ARROW_DOWN__', _arrow_path('spin_arrow_down.png'))
-               .replace('__COMBO_ARROW_DOWN__', _arrow_path('combo_arrow_down.png')))
+    return (
+        css.replace('__FONT_SIZE__', str(font_size))
+        .replace('__TITLE_SIZE__', str(font_size + 6))
+        .replace('__SECTION_SIZE__', str(font_size + 1))
+        .replace('__SMALL_SIZE__', str(max(7, font_size - 2)))
+        .replace('__SPIN_ARROW_UP__', _arrow_path('spin_arrow_up.png'))
+        .replace('__SPIN_ARROW_DOWN__', _arrow_path('spin_arrow_down.png'))
+        .replace('__COMBO_ARROW_DOWN__', _arrow_path('combo_arrow_down.png'))
+        .replace('__CHECK__', _arrow_path('check.svg'))
+        .replace('__RADIO_CHECK__', _arrow_path('radio_check.svg'))
+    )
 
 
 def get_dark_theme(font_size: int = 13) -> str:
-    """Return the dark theme stylesheet with the given base font size."""
     return get_theme('dark', font_size)
 
 
 def get_light_theme(font_size: int = 13) -> str:
-    """Return the light theme stylesheet with the given base font size."""
     return get_theme('light', font_size)
 
 
 def available_themes() -> list[str]:
-    """The names of the built-in themes."""
     return ['dark', 'light']
 
 
 def palette_for(theme: str) -> dict[str, str]:
-    """Return the colour palette of *theme*.
-
-    An unknown name falls back to the dark palette.  Widgets that paint
-    themselves (the command palette) take their colours from here so they
-    follow the active theme instead of hard-coding the dark one.
-    """
+    """Return the semantic colour palette of *theme*."""
     return LIGHT_PALETTE if str(theme).strip().lower() == 'light' else DARK_PALETTE
 
 
@@ -763,5 +1053,5 @@ def current_palette() -> dict[str, str]:
         from src.settings_manager import load_theme
         theme = load_theme()
     except Exception:
-        theme = 'dark'
+        theme = _current_theme
     return palette_for(theme)

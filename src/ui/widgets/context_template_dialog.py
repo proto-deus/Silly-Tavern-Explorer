@@ -63,7 +63,7 @@ class ContextTemplateDialog(QDialog):
             'example prefixes are substituted at send time.'
         )
         hint.setWordWrap(True)
-        hint.setStyleSheet('color: #aaa;')
+        hint.setObjectName('secondaryText')
         layout.addWidget(hint)
 
         row = QHBoxLayout()
@@ -142,7 +142,7 @@ class ContextTemplateDialog(QDialog):
 
         self._note = QLabel('')
         self._note.setWordWrap(True)
-        self._note.setStyleSheet('color: #888888;')
+        self._note.setObjectName('secondaryText')
         right.addWidget(self._note)
         right.addStretch()
         row.addLayout(right, 2)

@@ -26,16 +26,13 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from src.ui.styles import current_palette
+
 #: Row role used to carry the block text of a tree item.
 BLOCK_TEXT_ROLE = int(Qt.ItemDataRole.UserRole) + 1
 
 #: The pseudo-row that shows the whole payload.
 PAYLOAD_LABEL = 'Payload (exactly what is sent)'
-
-_NORMAL_COLOR = '#999'
-_WARN_COLOR = '#e0a030'
-_OVER_COLOR = '#ff6666'
-
 
 def format_preview_summary(preview) -> str:
     """One-line summary of the preview's token usage."""
@@ -113,8 +110,9 @@ class PromptPreviewWidget(QWidget):
         used = int(getattr(preview, 'total_tokens', 0) or 0)
         self._summary.setText(format_preview_summary(preview))
         over = used > limit
+        colours = current_palette()
         self._summary.setStyleSheet(
-            f'color: {_OVER_COLOR if over else _NORMAL_COLOR};',
+            f'color: {colours["danger"] if over else colours["fg_muted"]};',
         )
         self._meter.setValue(min(100, int(used * 100 / limit)))
         self._meter.setFormat(f'{used:,} / {limit:,} tokens (%p%)')

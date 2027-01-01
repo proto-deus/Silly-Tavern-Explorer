@@ -207,7 +207,7 @@ class BatchGenerateDialog(QDialog):
         layout = QVBoxLayout(self)
 
         info = QLabel('Generate tags and/or summaries for all cards that are missing them.')
-        info.setStyleSheet('color: #aaa; ')
+        info.setObjectName('secondaryText')
         info.setWordWrap(True)
         layout.addWidget(info)
 
@@ -260,7 +260,7 @@ class BatchGenerateDialog(QDialog):
         layout.addLayout(style_row)
 
         self._progress_label = QLabel('')
-        self._progress_label.setStyleSheet('color: #aaa; ')
+        self._progress_label.setObjectName('secondaryText')
         self._progress_label.setVisible(False)
         layout.addWidget(self._progress_label)
         self._progress = QProgressBar()

@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QTextEdit,
     QVBoxLayout,
     QWidget,
@@ -198,22 +199,24 @@ class AITab(QWidget):
         self._active_mode: str | None = None
         self._tags_mode: str = 'replace'
 
-        main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(8, 8, 8, 8)
+        root_layout = QVBoxLayout(self)
+        root_layout.setContentsMargins(18, 14, 18, 16)
+        root_layout.setSpacing(10)
 
         # Header: title + current selection + settings.
         header_row = QHBoxLayout()
         title = QLabel('Generate')
-        title.setStyleSheet('font-weight: bold; color: #e0e0e0;')
+        title.setObjectName('pageTitle')
         header_row.addWidget(title)
         self._selected_label = QLabel('No character selected')
-        self._selected_label.setStyleSheet('color: #6cb6ff;')
+        self._selected_label.setObjectName('accentText')
         header_row.addWidget(self._selected_label)
         header_row.addStretch()
         settings_btn = QPushButton('Settings')
+        settings_btn.setProperty('role', 'ghost')
         settings_btn.clicked.connect(self._on_settings_requested)
         header_row.addWidget(settings_btn)
-        main_layout.addLayout(header_row)
+        root_layout.addLayout(header_row)
 
         # --- Writing style (shared by all generation sections) ---
         style_row = QHBoxLayout()
@@ -226,7 +229,16 @@ class AITab(QWidget):
         )
         style_row.addWidget(self._style_combo)
         style_row.addStretch()
-        main_layout.addLayout(style_row)
+        root_layout.addLayout(style_row)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        content = QWidget()
+        main_layout = QVBoxLayout(content)
+        main_layout.setContentsMargins(0, 0, 4, 0)
+        main_layout.setSpacing(12)
+        scroll.setWidget(content)
+        root_layout.addWidget(scroll, 1)
 
         # --- Generate Tags section ---
         tags_group = QGroupBox('Generate Tags')
@@ -245,6 +257,7 @@ class AITab(QWidget):
         tags_layout.addWidget(self._tags_extra_edit)
         tags_btn_row = QHBoxLayout()
         self._tags_gen_btn = QPushButton('Generate Tags')
+        self._tags_gen_btn.setProperty('role', 'primary')
         self._tags_gen_btn.clicked.connect(self._on_generate_tags)
         tags_btn_row.addWidget(self._tags_gen_btn)
         self._missing_tags_btn = QPushButton('Generate Missing Tags')
@@ -281,6 +294,7 @@ class AITab(QWidget):
         summary_layout.addWidget(self._summary_extra_edit)
         summary_btn_row = QHBoxLayout()
         self._summary_gen_btn = QPushButton('Generate Summary')
+        self._summary_gen_btn.setProperty('role', 'primary')
         self._summary_gen_btn.clicked.connect(self._on_generate_summary)
         summary_btn_row.addWidget(self._summary_gen_btn)
         self._summary_save_btn = QPushButton('Save to Card')
@@ -314,6 +328,7 @@ class AITab(QWidget):
         alt_greet_layout.addWidget(self._alt_greet_prompt)
         alt_greet_btn_row = QHBoxLayout()
         self._alt_greet_gen_btn = QPushButton('Generate')
+        self._alt_greet_gen_btn.setProperty('role', 'primary')
         self._alt_greet_gen_btn.clicked.connect(self._on_generate_alt_greeting)
         alt_greet_btn_row.addWidget(self._alt_greet_gen_btn)
         self._alt_greet_save_btn = QPushButton('Save to Card')
@@ -334,7 +349,7 @@ class AITab(QWidget):
         fill_group = QGroupBox('Fill Missing Fields')
         fill_layout = QVBoxLayout(fill_group)
         self._fill_token_label = QLabel('Existing content: 0 tokens')
-        self._fill_token_label.setStyleSheet('color: #aaa;')
+        self._fill_token_label.setObjectName('secondaryText')
         fill_layout.addWidget(self._fill_token_label)
         self._fill_checks: dict[str, QCheckBox] = {}
         self._fill_lengths: dict[str, QLineEdit] = {}
@@ -383,6 +398,7 @@ class AITab(QWidget):
         fill_layout.addLayout(fill_extra_row)
         fill_btn_row = QHBoxLayout()
         self._fill_gen_btn = QPushButton('Fill Missing Fields')
+        self._fill_gen_btn.setProperty('role', 'primary')
         self._fill_gen_btn.clicked.connect(self._on_generate_fill)
         fill_btn_row.addWidget(self._fill_gen_btn)
         self._fill_save_btn = QPushButton('Save to Card')
@@ -398,6 +414,7 @@ class AITab(QWidget):
         self._fill_result_box = self._make_result_box(140)
         fill_layout.addWidget(self._fill_result_box)
         main_layout.addWidget(fill_group)
+        main_layout.addStretch()
 
         # --- Bottom actions ---
         bottom_row = QHBoxLayout()
@@ -410,9 +427,10 @@ class AITab(QWidget):
         self._batch_btn.clicked.connect(self._on_batch)
         bottom_row.addWidget(self._batch_btn)
         self._create_btn = QPushButton('Generate New Character...')
+        self._create_btn.setProperty('role', 'primary')
         self._create_btn.clicked.connect(self._on_create_character)
         bottom_row.addWidget(self._create_btn)
-        main_layout.addLayout(bottom_row)
+        root_layout.addLayout(bottom_row)
 
         self._gen_btns = [self._tags_gen_btn, self._missing_tags_btn, self._summary_gen_btn, self._alt_greet_gen_btn, self._fill_gen_btn]
 

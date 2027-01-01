@@ -124,7 +124,7 @@ class VNSettingsDialog(QDialog):
             'them for this character only.'
         )
         hint.setWordWrap(True)
-        hint.setStyleSheet('color: #888;')
+        hint.setObjectName('secondaryText')
         layout.addWidget(hint)
 
         buttons = QDialogButtonBox(

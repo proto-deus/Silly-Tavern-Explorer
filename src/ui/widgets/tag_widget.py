@@ -12,40 +12,26 @@ class TagChip(QWidget):
     def __init__(self, tag: str, removable: bool = True, parent: QWidget | None = None):
         super().__init__(parent)
         self.tag = tag
+        self.setObjectName('tagChip')
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(6, 2, 6, 2)
-        layout.setSpacing(2)
+        layout.setContentsMargins(8, 3, 6, 3)
+        layout.setSpacing(3)
 
         label = QLabel(tag)
+        label.setObjectName('tagText')
         # Tags come from card data (untrusted): plain text only.
         label.setTextFormat(Qt.TextFormat.PlainText)
-        label.setStyleSheet('color: #d0d0d0;')
         layout.addWidget(label)
 
         if removable:
-            btn = QPushButton('x')
-            btn.setFixedSize(16, 16)
+            btn = QPushButton('×')
+            btn.setObjectName('tagRemove')
+            btn.setFixedSize(17, 17)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.setStyleSheet('''
-                QPushButton {
-                    background: transparent;
-                    color: #999;
-                    border: none;
-                    padding: 0px;
-                    font-weight: bold;
-                }
-                QPushButton:hover { color: #ff6666; }
-            ''')
+            btn.setToolTip(f'Remove {tag}')
             btn.clicked.connect(lambda: self.removed.emit(self.tag))
             layout.addWidget(btn)
-
-        self.setStyleSheet('''
-            TagChip {
-                background-color: #3a3f4b;
-                border: 1px solid #555;
-                border-radius: 10px;
-            }
-        ''')
 
 
 class TagWidget(QWidget):
@@ -56,7 +42,7 @@ class TagWidget(QWidget):
         self._tags: list[str] = []
         self._editable = editable
 
-        self._layout = FlowLayout(self, margin=2, h_spacing=4, v_spacing=4)
+        self._layout = FlowLayout(self, margin=2, h_spacing=5, v_spacing=5)
 
     def set_tags(self, tags: list[str]) -> None:
         self._tags = list(tags)
@@ -82,9 +68,6 @@ class TagWidget(QWidget):
         while self._layout.count():
             item = self._layout.takeAt(0)
             if item and item.widget():
-                # Detach the widget from its parent before deleting it:
-                # otherwise the chip keeps being painted (a "ghost" chip)
-                # until the event loop processes the deferred delete.
                 chip = item.widget()
                 chip.setParent(None)
                 chip.deleteLater()

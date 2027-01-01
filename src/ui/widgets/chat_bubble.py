@@ -17,15 +17,11 @@ from PyQt6.QtWidgets import (
 )
 
 from src.chat_formatting import extract_image_urls, format_chat_message
-from src.ui.styles import ui_font_px
+from src.ui.styles import current_palette, ui_font_px
 from src.ui.widgets.chat_image_loader import (
     cached_url_pixmap,
     make_url_image_label,
 )
-
-_USER_COLOR = '#6cb6ff'
-_ASSISTANT_COLOR = '#e0a060'
-
 
 def _plain_html(text: str) -> str:
     """Escape *text* for safe plain display (newlines become <br>)."""
@@ -94,14 +90,16 @@ class MessageBubble(QFrame):
         self._small_px = ui_font_px(-3)
 
         self.setObjectName('chat_bubble')
+        self.setProperty('role', role)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(6, 4, 6, 4)
-        layout.setSpacing(3)
+        layout.setContentsMargins(14, 10, 14, 10)
+        layout.setSpacing(6)
 
         header = QHBoxLayout()
         header.setSpacing(6)
-        name_color = _USER_COLOR if role == 'user' else _ASSISTANT_COLOR
+        colours = current_palette()
+        name_color = colours['accent'] if role == 'user' else colours['assistant']
         self._name_label = QLabel()
         self._name_label.setTextFormat(Qt.TextFormat.RichText)
         self._set_name_html(name, name_color)
@@ -187,9 +185,11 @@ class MessageBubble(QFrame):
         btn = QPushButton(label)
         btn.setFlat(True)
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        colours = current_palette()
         btn.setStyleSheet(
-            f'QPushButton {{ color: #888; font-size: {self._small_px}px; padding: 1px 4px; }}'
-            'QPushButton:hover { color: #e0e0e0; }'
+            f'QPushButton {{ color: {colours["fg_muted"]}; '
+            f'font-size: {self._small_px}px; padding: 2px 5px; }}'
+            f'QPushButton:hover {{ color: {colours["fg"]}; }}'
         )
         return btn
 
@@ -198,8 +198,9 @@ class MessageBubble(QFrame):
         if self._show_timestamp:
             stamp = self._format_timestamp()
             if stamp:
+                muted = current_palette()['fg_muted']
                 ts = (
-                    f'<span style="color:#777; font-size:{self._small_px}px;">'
+                    f'<span style="color:{muted}; font-size:{self._small_px}px;">'
                     f'[{stamp}]</span> '
                 )
         self._name_label.setText(
@@ -272,7 +273,7 @@ class MessageBubble(QFrame):
 
     def _text_chip(self, att: dict) -> QWidget:
         name = html.escape(att.get('name', 'file'))
-        chip = QLabel(f'<span style="color:#9be8a0;">📄 {name}</span>')
+        chip = QLabel(f'<span style="color:{current_palette()["ok"]};">📄 {name}</span>')
         chip.setTextFormat(Qt.TextFormat.RichText)
         chip.setToolTip(att.get('name', 'file'))
         return chip
@@ -306,7 +307,8 @@ class MessageBubble(QFrame):
                 label.setPixmap(cached)
             else:
                 label.setText('🖼 Click to load image')
-            label.setStyleSheet(f'color: #777; font-size: {self._small_px}px;')
+            muted = current_palette()['fg_muted']
+            label.setStyleSheet(f'color: {muted}; font-size: {self._small_px}px;')
             label.setMinimumHeight(24)
             label.context_menu_requested.connect(
                 lambda u, data, pos, lbl=label: self._on_url_image_menu(lbl, u, data, pos)

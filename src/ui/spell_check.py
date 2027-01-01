@@ -219,6 +219,12 @@ class SpellCheckMixin:
 
     def _spell_span_cursor(self, start: int, end: int) -> QTextCursor:
         cursor = QTextCursor(self.document())
+        # Cached offsets can be stale if the document changed since the last
+        # check; positioning past the end makes Qt warn ("Position out of
+        # range") on every such selection, so clamp to the real length.
+        limit = max(0, self.document().characterCount() - 1)
+        start = max(0, min(start, limit))
+        end = max(start, min(end, limit))
         cursor.setPosition(start)
         cursor.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
         return cursor

@@ -18,7 +18,6 @@ from PyQt6.QtWidgets import (
 )
 
 from src import vault
-from src.ui.styles import ui_font_px
 
 
 class UnlockDialog(QDialog):
@@ -33,7 +32,7 @@ class UnlockDialog(QDialog):
         layout = QVBoxLayout(self)
 
         title = QLabel('This library is encrypted.')
-        title.setStyleSheet(f'font-weight: bold; font-size: {ui_font_px(1)}px;')
+        title.setObjectName('sectionTitle')
         layout.addWidget(title)
 
         hint = QLabel('Enter your password to unlock it.')
@@ -41,7 +40,7 @@ class UnlockDialog(QDialog):
         layout.addWidget(hint)
 
         self._error = QLabel('')
-        self._error.setStyleSheet('color: #e05555;')
+        self._error.setProperty('textRole', 'danger')
         self._error.setWordWrap(True)
         self._error.setVisible(False)
         layout.addWidget(self._error)

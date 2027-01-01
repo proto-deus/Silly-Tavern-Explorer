@@ -6,6 +6,7 @@ from PyQt6.QtCore import QPoint, QRect, Qt, pyqtSignal
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
+from src.ui.styles import ui_font_px
 from src.ui.widgets.async_image import (
     AsyncImageLoader,
     _PIXMAP_CACHE,
@@ -13,20 +14,18 @@ from src.ui.widgets.async_image import (
     cache_key,
 )
 
-#: The favorite glyphs: an outline star while unfavorited, a filled star
-#: once favorited (shown as an overlay on the card image's lower left).
 _STAR_FILLED = '\u2605'
 _STAR_OUTLINE = '\u2606'
 
 
-class _StarOverlay(QLabel):
-    """The favorite star pinned over the card image's lower-left corner.
+def _format_token_count(count: int) -> str:
+    if count >= 10000:
+        return f'{count / 1000:.1f}k'
+    return f'{count:,}'
 
-    Shows an outline star while the card is unfavorited and a filled star
-    once it is.  A click asks for a *toggle* rather than selecting the
-    card: the press is accepted here, so it never falls through to the
-    thumbnail underneath.
-    """
+
+class _StarOverlay(QLabel):
+    """Favorite toggle pinned over the image, independent of card selection."""
 
     clicked = pyqtSignal()
 
@@ -35,32 +34,27 @@ class _StarOverlay(QLabel):
         self._favorite = False
         self._hovered = False
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        # The text is one of two constant glyphs, but plain text keeps
-        # QLabel from ever auto-detecting rich text.
         self.setTextFormat(Qt.TextFormat.PlainText)
         self._render()
 
     def set_favorite(self, favorite: bool) -> None:
-        """Switch between the outline and the filled star."""
         if favorite != self._favorite:
             self._favorite = favorite
             self._render()
 
     def _render(self) -> None:
         self.setText(_STAR_FILLED if self._favorite else _STAR_OUTLINE)
-        self.setToolTip(
-            'Remove from favorites' if self._favorite else 'Add to favorites'
-        )
-        # The translucent dark chip keeps the glyph readable over any
-        # thumbnail (same treatment as the token badge).
-        color = '#ffcc44' if (self._favorite or self._hovered) else '#d8d8d8'
+        self.setToolTip('Remove from favorites' if self._favorite else 'Add to favorites')
+        self.setAccessibleName(self.toolTip())
+        color = '#ffd66b' if (self._favorite or self._hovered) else '#f0f1f4'
         self.setStyleSheet(
             'QLabel {'
-            ' background-color: rgba(0, 0, 0, 160);'
+            ' background-color: rgba(12, 15, 22, 180);'
             f' color: {color};'
-            ' border-radius: 3px;'
+            ' border: 1px solid rgba(255, 255, 255, 35);'
+            ' border-radius: 7px;'
             ' padding: 1px 5px;'
-            ' font-size: 14px;'
+            f' font-size: {ui_font_px(1)}px;'
             '}'
         )
         self.adjustSize()
@@ -83,19 +77,14 @@ class _StarOverlay(QLabel):
         super().mousePressEvent(event)
 
     def mouseDoubleClickEvent(self, event) -> None:
-        # Swallow double clicks so a rapid star toggle never falls through
-        # to the card's full-image viewer.
         event.accept()
 
 
 class CardThumbnail(QWidget):
     clicked = pyqtSignal(int)
-    # char_id, ctrl_pressed, shift_pressed — drives multi-select in the grid.
     selection_requested = pyqtSignal(int, bool, bool)
     double_clicked = pyqtSignal(int)
-    # char_id, global cursor position — a right-click asked for a menu.
     context_menu_requested = pyqtSignal(int, QPoint)
-    # char_id — the star overlay was clicked; toggle this card's favorite.
     favorite_toggled = pyqtSignal(int)
 
     def __init__(
@@ -108,44 +97,56 @@ class CardThumbnail(QWidget):
         parent: QWidget | None = None,
         loader_owner: str = THUMBNAIL_LOADER_OWNER,
         auto_load: bool = True,
+        compact: bool = False,
     ):
         super().__init__(parent)
         self.char_id = char_id
         self._selected = False
         self._is_favorite = is_favorite
         self._thumb_path = thumb_path
-        self._img_size = 152
-        self._name_lines_max = 4
+        self._compact = compact
+        self._img_size = 48 if compact else 152
+        self._name_lines_max = 2 if compact else 3
         self._loader_owner = loader_owner
         self._star_label: _StarOverlay | None = None
-        # Whether the image has been requested at all.  A list that holds
-        # every card in the library defers the request until the card is
-        # near the viewport (see ``auto_load``).
         self._image_requested = False
-        self.setFixedWidth(self._img_size + 8)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._compact_meta: QLabel | None = None
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(4)
+        self.setObjectName('cardThumbnail')
+        self.setProperty('selected', False)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAccessibleName(f'Character card: {name}')
+
+        if compact:
+            layout = QHBoxLayout(self)
+            layout.setContentsMargins(6, 6, 6, 6)
+            layout.setSpacing(10)
+        else:
+            layout = QVBoxLayout(self)
+            layout.setContentsMargins(5, 5, 5, 5)
+            layout.setSpacing(7)
+        self._root_layout = layout
 
         self._image_label = QLabel()
-        self._image_label.setFixedSize(self._img_size, self._img_size)
+        self._image_label.setObjectName('cardImage')
+        image_height = 62 if compact else self._img_size
+        self._image_label.setFixedSize(self._img_size, image_height)
         self._image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._apply_border()
-        layout.addWidget(self._image_label)
+        self._image_label.setAccessibleDescription('Character portrait')
+        layout.addWidget(self._image_label, 0, Qt.AlignmentFlag.AlignTop)
 
         self._token_badge = QLabel(self._image_label)
         self._token_badge.setStyleSheet(
-            'background-color: rgba(0, 0, 0, 160); color: #ddd;'
-            'padding: 1px 4px; border-radius: 3px;'
+            'background-color: rgba(12, 15, 22, 180); color: #f0f1f4;'
+            'border: 1px solid rgba(255, 255, 255, 30);'
+            f'padding: 2px 5px; border-radius: 5px; font-size: {ui_font_px(-3)}px;'
         )
-        self._token_badge.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self._token_badge.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+        )
         self._token_badge.hide()
 
-        # The favorite star overlays the image's lower-left corner and is
-        # always visible: outline when unfavorited, filled when favorited.
-        # A click toggles the favorite without selecting the card.
         self._star_label = _StarOverlay(self._image_label)
         self._star_label.set_favorite(is_favorite)
         self._star_label.clicked.connect(self._on_star_clicked)
@@ -156,78 +157,75 @@ class CardThumbnail(QWidget):
         name_row.setSpacing(2)
         self._name_row = name_row
         self._name_label = QLabel(name)
-        # Card names are untrusted input: never let QLabel auto-detect
-        # rich text (a name like "<img ...>" would corrupt the display).
+        self._name_label.setObjectName('cardName')
         self._name_label.setTextFormat(Qt.TextFormat.PlainText)
-        self._name_label.setAlignment(Qt.AlignmentFlag.AlignLeft)
+        self._name_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         self._name_label.setWordWrap(True)
-        self._name_label.setStyleSheet('font-weight: bold; color: #e0e0e0;')
         name_row.addWidget(self._name_label, 1)
-        layout.addLayout(name_row)
+
+        if compact:
+            info_layout = QVBoxLayout()
+            info_layout.setContentsMargins(0, 2, 0, 2)
+            info_layout.setSpacing(4)
+            info_layout.addLayout(name_row)
+            self._compact_meta = QLabel()
+            self._compact_meta.setObjectName('cardMeta')
+            info_layout.addWidget(self._compact_meta)
+            info_layout.addStretch()
+            layout.addLayout(info_layout, 1)
+        else:
+            layout.addLayout(name_row)
 
         self.set_token_count(token_count)
-
         self._apply_name_fit()
         if auto_load:
             self.load_image()
 
     def _on_star_clicked(self) -> None:
-        """The star overlay was clicked: ask for a favorite toggle."""
         self.favorite_toggled.emit(self.char_id)
 
     @property
     def image_requested(self) -> bool:
-        """Whether the image has been requested (and so will arrive)."""
         return self._image_requested
 
     def load_image(self) -> None:
-        """Request the thumbnail image.
-
-        Safe to call repeatedly: the image is only requested once.  Widgets
-        built with ``auto_load=False`` start out with a placeholder and get
-        their image when the list scrolls them into view.
-        """
-        if self._image_requested:
-            return
-        self._request_load()
+        if not self._image_requested:
+            self._request_load()
 
     def _apply_name_fit(self) -> None:
-        """Size the name label and card so long names wrap instead of clipping.
-
-        The card keeps a fixed width but its height grows (up to a few wrapped
-        lines) when the character name needs more room.
-        """
+        """Keep names legible while giving every grid row a stable rhythm."""
         fm = self._name_label.fontMetrics()
         line_height = fm.lineSpacing()
-        name_width = self._img_size - 8
-        name_width = max(20, name_width)
-
+        name_width = 108 if self._compact else self._img_size - 4
         rect = fm.boundingRect(
-            QRect(0, 0, name_width, 10000),
+            QRect(0, 0, max(20, name_width), 10000),
             Qt.TextFlag.TextWordWrap,
             self._name_label.text() or ' ',
         )
-        needed = rect.height()
-        min_height = max(line_height, 40)
-        max_height = line_height * self._name_lines_max
-        name_height = min(max(needed, min_height), max_height)
+        needed = max(line_height, rect.height())
+        name_height = min(needed, line_height * self._name_lines_max)
 
+        if self._compact:
+            self._name_label.setFixedHeight(name_height)
+            self.setFixedSize(184, 76)
+            return
+
+        # Reserve two lines even for short names so badges and neighboring
+        # cards do not jump vertically as the grid is populated.
+        name_height = max(name_height, line_height * 2)
         self._name_label.setFixedHeight(name_height)
-        total = self._img_size + 12 + name_height
-        self.setFixedSize(self._img_size + 8, total)
+        total = self._img_size + 17 + name_height
+        self.setFixedSize(self._img_size + 12, total)
 
     def _apply_border(self) -> None:
-        border = '#5b9bd5' if self._selected else '#3a3a3a'
-        self._image_label.setStyleSheet(f'''
-            QLabel {{
-                background-color: #2a2a2a;
-                border: 2px solid {border};
-                border-radius: 6px;
-            }}
-        ''')
+        if self.property('selected') != self._selected:
+            self.setProperty('selected', self._selected)
+        # Dynamic QSS properties need a style refresh after selection changes.
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.update()
 
     def _request_load(self) -> None:
-        """Load the thumbnail, using the cache or an async worker."""
         self._image_requested = True
         path = self._thumb_path
         if not path or not Path(path).exists():
@@ -235,9 +233,6 @@ class CardThumbnail(QWidget):
             return
         ratio = self.devicePixelRatio() or 1.0
         target_px = max(1, int((self._img_size - 4) * ratio))
-        # Capture mtime now so the completion key matches even if the file
-        # is rewritten while the load is in flight (the next request will
-        # see the new mtime and bypass the stale cache entry).
         try:
             mtime = Path(path).stat().st_mtime
         except OSError:
@@ -247,18 +242,12 @@ class CardThumbnail(QWidget):
         if cached is not None:
             self._set_pixmap(cached)
             return
-        # Dispatch an async load; show the bordered placeholder meanwhile.
-        # The request's cache key travels with the load so the completion
-        # handler caches under exactly this key — even if another request
-        # (post-rewrite, new mtime) supersedes this one in the meantime.
-        self._apply_border()
         self._image_label.setText('')
         loader = AsyncImageLoader(path, target_px, context=key, owner=self._loader_owner)
         loader.signals.loaded.connect(self._on_image_loaded)
         loader.submit()
 
     def _on_image_loaded(self, qimg, path: str, target_px: int, key=None) -> None:
-        # Stale load guard: discard results for a different path or size.
         if path != self._thumb_path:
             return
         if qimg is None:
@@ -267,7 +256,7 @@ class CardThumbnail(QWidget):
         ratio = self.devicePixelRatio() or 1.0
         expected_px = max(1, int((self._img_size - 4) * ratio))
         if target_px != expected_px:
-            return  # a newer load at the current size is en route
+            return
         pixmap = QPixmap.fromImage(qimg)
         pixmap.setDevicePixelRatio(ratio)
         if key is None:
@@ -276,59 +265,51 @@ class CardThumbnail(QWidget):
         self._set_pixmap(pixmap)
 
     def _set_pixmap(self, pixmap) -> None:
+        self._image_label.setText('')
         self._image_label.setPixmap(pixmap)
-        self._apply_border()
 
     def _show_no_image(self) -> None:
-        self._image_label.setText('No Image')
-        self._image_label.setStyleSheet('''
-            QLabel {
-                background-color: #2a2a2a;
-                border: 2px solid #3a3a3a;
-                border-radius: 6px;
-                color: #888;
-                            }
-        ''')
+        self._image_label.setPixmap(QPixmap())
+        self._image_label.setText('No image')
 
     def set_thumb_size(self, img_size: int) -> None:
-        """Resize the thumbnail widget and reload the image at the new size."""
+        if self._compact:
+            return
         self._img_size = img_size
         self._image_label.setFixedSize(img_size, img_size)
-        self._apply_border()
         self._request_load()
         self._reposition_overlays()
         self._apply_name_fit()
 
     def set_token_count(self, count: int) -> None:
-        """Show or hide the token-count badge on the thumbnail."""
         if count and count > 0:
-            if count >= 10000:
-                text = f'{count / 1000:.1f}k'
-            else:
-                text = f'{count:,}'
+            text = _format_token_count(count)
             self._token_badge.setText(text)
+            self._token_badge.setToolTip(f'{count:,} tokens')
             self._token_badge.adjustSize()
             self._reposition_overlays()
-            self._token_badge.show()
+            self._token_badge.setVisible(not self._compact)
+            if self._compact_meta is not None:
+                self._compact_meta.setText(f'{text} tokens')
         else:
             self._token_badge.hide()
+            if self._compact_meta is not None:
+                self._compact_meta.setText('')
 
     def _reposition_overlays(self) -> None:
-        """Place the image overlays: tokens at the bottom-right, the
-        favorite star at the bottom-left."""
         self._token_badge.adjustSize()
-        x = self._image_label.width() - self._token_badge.width() - 2
-        y = self._image_label.height() - self._token_badge.height() - 2
+        x = self._image_label.width() - self._token_badge.width() - 4
+        y = self._image_label.height() - self._token_badge.height() - 4
         self._token_badge.move(max(0, x), max(0, y))
         self._token_badge.raise_()
         star = self._star_label
         if star is not None:
             star.adjustSize()
-            star.move(2, max(0, self._image_label.height() - star.height() - 2))
+            inset = 2 if self._compact else 4
+            star.move(inset, max(0, self._image_label.height() - star.height() - inset))
             star.raise_()
 
     def _set_favorite_state(self, is_favorite: bool) -> None:
-        """Sync the star overlay with the card's favorite flag."""
         self._is_favorite = is_favorite
         if self._star_label is not None:
             self._star_label.set_favorite(is_favorite)
@@ -340,19 +321,25 @@ class CardThumbnail(QWidget):
         is_favorite: bool = False,
         token_count: int | None = None,
     ) -> None:
-        """Update an existing thumbnail in-place without recreating the widget.
-
-        ``token_count=None`` leaves the badge untouched: callers that only
-        change e.g. the favorite flag must not wipe the token count.
-        """
         self._thumb_path = thumb_path
         self._name_label.setText(name)
-        # Keep the star overlay in sync with the new flag (outline vs
-        # filled glyph).
+        self.setAccessibleName(f'Character card: {name}')
         self._set_favorite_state(is_favorite)
         if token_count is not None:
             self.set_token_count(token_count)
         self._request_load()
+        self._apply_name_fit()
+
+    def refresh_font_size(self) -> None:
+        """Re-apply the few pixel-specific overlay styles after a UI change."""
+        if self._star_label is not None:
+            self._star_label._render()
+        self._token_badge.setStyleSheet(
+            'background-color: rgba(12, 15, 22, 180); color: #f0f1f4;'
+            'border: 1px solid rgba(255, 255, 255, 30);'
+            f'padding: 2px 5px; border-radius: 5px; font-size: {ui_font_px(-3)}px;'
+        )
+        self._reposition_overlays()
         self._apply_name_fit()
 
     def set_selected(self, selected: bool) -> None:

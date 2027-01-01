@@ -167,7 +167,8 @@ class CollectionAssignDialog(QDialog):
 
         if not self._checkboxes:
             empty = QLabel('No collections yet — create one first.')
-            empty.setStyleSheet('color: #999; font-style: italic;')
+            empty.setObjectName('secondaryText')
+            empty.setStyleSheet('font-style: italic;')
             layout.addWidget(empty)
 
         new_btn = QPushButton('New Collection...')

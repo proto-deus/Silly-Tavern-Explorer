@@ -133,7 +133,7 @@ class DuplicateScannerDialog(QDialog):
 
         header_row = QHBoxLayout()
         self._mode_label = QLabel('Scanning by name + creator')
-        self._mode_label.setStyleSheet('color: #ccc;')
+        self._mode_label.setObjectName('secondaryText')
         header_row.addWidget(self._mode_label)
         header_row.addStretch()
         self._image_hash_btn = QPushButton('Scan by Image')
@@ -155,24 +155,20 @@ class DuplicateScannerDialog(QDialog):
         detail_layout = QVBoxLayout(detail_container)
         detail_layout.setContentsMargins(4, 4, 4, 4)
         self._detail_title = QLabel('Select a card to compare')
-        self._detail_title.setStyleSheet('font-weight: bold; color: #e0e0e0;')
+        self._detail_title.setObjectName('sectionTitle')
         detail_layout.addWidget(self._detail_title)
         self._detail_thumb = QLabel()
         self._detail_thumb.setFixedSize(200, 200)
         self._detail_thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._detail_thumb.setStyleSheet(
-            'background-color: #2a2a2a; border: 2px solid #3a3a3a; border-radius: 6px;'
-        )
+        self._detail_thumb.setObjectName('imagePreview')
         detail_layout.addWidget(self._detail_thumb)
         self._detail_meta = QLabel('')
-        self._detail_meta.setStyleSheet('color: #aaa;')
+        self._detail_meta.setObjectName('secondaryText')
         detail_layout.addWidget(self._detail_meta)
         self._detail_text = QLabel('')
         self._detail_text.setWordWrap(True)
-        self._detail_text.setStyleSheet(
-            'color: #b0b0b0; padding: 6px; '
-            'background-color: #222; border-radius: 4px;'
-        )
+        self._detail_text.setProperty('surface', 'subtle')
+        self._detail_text.setStyleSheet('padding: 8px;')
         detail_layout.addWidget(self._detail_text, 1)
         splitter.addWidget(detail_container)
         splitter.setStretchFactor(0, 3)
@@ -181,6 +177,7 @@ class DuplicateScannerDialog(QDialog):
 
         btn_row = QHBoxLayout()
         self._delete_btn = QPushButton('Delete Selected')
+        self._delete_btn.setProperty('role', 'danger')
         self._delete_btn.clicked.connect(self._on_delete_selected)
         btn_row.addWidget(self._delete_btn)
         self._keep_first_btn = QPushButton('Keep Selected, Delete Rest of Group')
@@ -196,7 +193,7 @@ class DuplicateScannerDialog(QDialog):
         layout.addLayout(btn_row)
 
         self._status = QLabel('')
-        self._status.setStyleSheet('color: #aaa; ')
+        self._status.setObjectName('secondaryText')
         layout.addWidget(self._status)
 
         self._refresh()

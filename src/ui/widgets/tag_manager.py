@@ -38,7 +38,7 @@ class TagManagerDialog(QDialog):
         layout = QVBoxLayout(self)
 
         header = QLabel('All tags in the library (with usage counts):')
-        header.setStyleSheet('font-weight: bold; color: #ccc;')
+        header.setObjectName('sectionTitle')
         layout.addWidget(header)
 
         self._list = QListWidget()
@@ -46,7 +46,7 @@ class TagManagerDialog(QDialog):
         layout.addWidget(self._list)
 
         self._status = QLabel('')
-        self._status.setStyleSheet('color: #aaa; ')
+        self._status.setObjectName('secondaryText')
         layout.addWidget(self._status)
 
         btn_row = QHBoxLayout()

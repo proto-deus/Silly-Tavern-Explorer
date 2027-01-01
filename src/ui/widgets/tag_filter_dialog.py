@@ -35,7 +35,7 @@ class TagFilterDialog(QDialog):
         layout = QVBoxLayout(self)
 
         header = QLabel('Select tags to filter by:')
-        header.setStyleSheet('font-weight: bold; color: #ccc;')
+        header.setObjectName('sectionTitle')
         layout.addWidget(header)
 
         btn_row = QHBoxLayout()

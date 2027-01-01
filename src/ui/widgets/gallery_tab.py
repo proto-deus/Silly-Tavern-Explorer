@@ -24,7 +24,6 @@ from pathlib import Path
 
 from src import gallery_store
 from src.expression_detect import format_keywords, parse_keywords
-from src.ui.styles import ui_font_px
 
 logger = logging.getLogger(__name__)
 
@@ -172,18 +171,20 @@ if QWidget is not None:
 
         def _build_ui(self) -> None:
             layout = QVBoxLayout(self)
-            layout.setContentsMargins(6, 6, 6, 6)
+            layout.setContentsMargins(18, 14, 18, 16)
+            layout.setSpacing(10)
 
             header = QHBoxLayout()
             self._title_label = QLabel('No character selected')
-            self._title_label.setStyleSheet(f'font-weight: bold; font-size: {ui_font_px(1)}px;')
+            self._title_label.setObjectName('pageTitle')
             header.addWidget(self._title_label)
             self._count_label = QLabel('')
-            self._count_label.setStyleSheet('color: #888;')
+            self._count_label.setObjectName('secondaryText')
             header.addWidget(self._count_label)
             header.addStretch()
 
             self._add_btn = QPushButton('Add Images...')
+            self._add_btn.setProperty('role', 'primary')
             self._add_btn.clicked.connect(self._on_add_images)
             header.addWidget(self._add_btn)
             self._folder_btn = QPushButton('Import Folder...')
@@ -196,6 +197,7 @@ if QWidget is not None:
             self._refresh_btn.clicked.connect(self.refresh)
             header.addWidget(self._refresh_btn)
             self._settings_btn = QPushButton('Settings')
+            self._settings_btn.setProperty('role', 'ghost')
             self._settings_btn.clicked.connect(self.settings_requested.emit)
             header.addWidget(self._settings_btn)
             layout.addLayout(header)
@@ -210,7 +212,7 @@ if QWidget is not None:
             self._gallery_list.reordered.connect(lambda: self._on_rows_moved(self._gallery_list))
             self._gallery_hint = QLabel('')
             self._gallery_hint.setWordWrap(True)
-            self._gallery_hint.setStyleSheet('color: #888;')
+            self._gallery_hint.setObjectName('secondaryText')
             self._gallery_pane = self._wrap_with_hint(
                 self._gallery_hint, self._gallery_list,
             )
@@ -221,7 +223,7 @@ if QWidget is not None:
             expr_layout.setContentsMargins(0, 0, 0, 0)
             self._expr_hint = QLabel('')
             self._expr_hint.setWordWrap(True)
-            self._expr_hint.setStyleSheet('color: #888;')
+            self._expr_hint.setObjectName('secondaryText')
             expr_layout.addWidget(self._expr_hint)
             self._expr_list = self._make_list()
             self._expr_list.itemDoubleClicked.connect(self._on_expr_double_clicked)
@@ -243,7 +245,7 @@ if QWidget is not None:
             self._backdrop_list.reordered.connect(lambda: self._on_rows_moved(self._backdrop_list))
             self._backdrop_hint = QLabel('')
             self._backdrop_hint.setWordWrap(True)
-            self._backdrop_hint.setStyleSheet('color: #888;')
+            self._backdrop_hint.setObjectName('secondaryText')
             self._backdrop_pane = self._wrap_with_hint(
                 self._backdrop_hint, self._backdrop_list,
             )
@@ -257,7 +259,7 @@ if QWidget is not None:
             pane = QWidget()
             layout = QVBoxLayout(pane)
             layout.setContentsMargins(0, 0, 0, 0)
-            hint.setStyleSheet('color: #888;')
+            hint.setObjectName('secondaryText')
             layout.addWidget(hint)
             layout.addWidget(lst, 1)
             return pane

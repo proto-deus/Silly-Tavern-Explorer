@@ -3,12 +3,16 @@ from __future__ import annotations
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
-from src.ui.styles import ui_font_px
+from src.ui.styles import current_palette, ui_font_px
 
 _FILLED = '★'
 _EMPTY = '☆'
-_COLOR_FILLED = '#f5c542'
-_COLOR_EMPTY = '#666'
+
+
+def _star_color(filled: bool) -> str:
+    colours = current_palette()
+    return colours['warning'] if filled else colours['muted']
+
 
 #: The stars are drawn larger than the surrounding text.  The size tracks
 #: the View > Font Size setting instead of being a fixed pixel value.
@@ -54,13 +58,13 @@ class _StarLabel(QLabel):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAccessibleName(f'Star {index}')
         self.setStyleSheet(
-            f'font-size: {star_font_size()}px; color: {_COLOR_EMPTY};',
+            f'font-size: {star_font_size()}px; color: {_star_color(False)};',
         )
 
     def refresh_font_size(self) -> None:
         """Re-apply the font size after the app font size changed."""
         self.setStyleSheet(
-            f'font-size: {star_font_size()}px; color: {_COLOR_EMPTY};',
+            f'font-size: {star_font_size()}px; color: {_star_color(False)};',
         )
 
     def mousePressEvent(self, event) -> None:
@@ -105,10 +109,10 @@ class RatingWidget(QWidget):
         for i, star in enumerate(self._stars, start=1):
             if i <= filled:
                 star.setText(_FILLED)
-                star.setStyleSheet(f'font-size: {size}px; color: {_COLOR_FILLED};')
+                star.setStyleSheet(f'font-size: {size}px; color: {_star_color(True)};')
             else:
                 star.setText(_EMPTY)
-                star.setStyleSheet(f'font-size: {size}px; color: {_COLOR_EMPTY};')
+                star.setStyleSheet(f'font-size: {size}px; color: {_star_color(False)};')
 
     def refresh_font_size(self) -> None:
         """Re-apply the star size after the app font size changed."""

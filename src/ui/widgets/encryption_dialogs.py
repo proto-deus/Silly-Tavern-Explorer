@@ -127,7 +127,7 @@ class EnableEncryptionDialog(QDialog):
             'There is no back door.'
         )
         warning.setWordWrap(True)
-        warning.setStyleSheet('color: #c06020;')
+        warning.setProperty('textRole', 'warning')
         layout.addWidget(warning)
 
         buttons = QDialogButtonBox(

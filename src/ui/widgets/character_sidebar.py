@@ -38,8 +38,8 @@ BUILD_CHUNK_SIZE = 25
 IMAGE_LOAD_MARGIN = 400
 
 #: The gap around the rows of the list and between them.
-ROW_MARGIN = 4
-ROW_SPACING = 6
+ROW_MARGIN = 6
+ROW_SPACING = 7
 
 
 class CharacterSidebar(QWidget):
@@ -97,23 +97,31 @@ class CharacterSidebar(QWidget):
         # The scroll position of the list, kept across a rebuild.
         self._saved_scroll: int = 0
 
+        self.setObjectName('characterSidebar')
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 4, 8)
+        layout.setContentsMargins(12, 14, 8, 12)
+        layout.setSpacing(9)
 
         left_label = QLabel('Characters')
-        left_label.setStyleSheet('font-weight: bold; color: #e0e0e0; padding: 4px;')
+        left_label.setObjectName('sectionTitle')
         layout.addWidget(left_label)
+
+        caption = QLabel('Choose a card to work with')
+        caption.setObjectName('secondaryText')
+        layout.addWidget(caption)
 
         self._search_box = QLineEdit()
         self._search_box.setPlaceholderText('Search characters...')
         self._search_box.setClearButtonEnabled(True)
+        from src.ui.icons import add_search_icon
+        add_search_icon(self._search_box)
         self._search_box.textChanged.connect(self._on_search_text)
         layout.addWidget(self._search_box)
 
         # Same sort-by dropdown the Library tab uses (shared label->key map).
         sort_row = QHBoxLayout()
         sort_label = QLabel('Sort:')
-        sort_label.setStyleSheet('color: #ccc;')
+        sort_label.setObjectName('secondaryText')
         sort_row.addWidget(sort_label)
         self._sort_combo = QComboBox()
         for label in SORT_LABELS:
@@ -123,8 +131,8 @@ class CharacterSidebar(QWidget):
         layout.addLayout(sort_row)
 
         cat_row = QHBoxLayout()
-        cat_label = QLabel('Coll:')
-        cat_label.setStyleSheet('color: #ccc;')
+        cat_label = QLabel('Collection:')
+        cat_label.setObjectName('secondaryText')
         cat_row.addWidget(cat_label)
         self._collection_filter = MultiSelectDropdown(empty_text='All')
         # Long collection names must not widen the sidebar: the scroll area
@@ -146,7 +154,7 @@ class CharacterSidebar(QWidget):
         self._thumb_scroll = QScrollArea()
         self._thumb_scroll.setWidgetResizable(True)
         self._thumb_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self._thumb_scroll.setFixedWidth(180)
+        self._thumb_scroll.setFixedWidth(208)
         self._thumb_scroll.verticalScrollBar().valueChanged.connect(
             self._on_scrolled,
         )
@@ -160,7 +168,6 @@ class CharacterSidebar(QWidget):
         layout.addWidget(self._thumb_scroll, 1)
 
         self._favorites_check = QCheckBox('Favorites only')
-        self._favorites_check.setStyleSheet('color: #ccc;')
         self._favorites_check.toggled.connect(self._on_favorites_toggled)
         layout.addWidget(self._favorites_check)
 
@@ -168,7 +175,7 @@ class CharacterSidebar(QWidget):
         # reporting how many were left out.
         self._status_label = QLabel('')
         self._status_label.setWordWrap(True)
-        self._status_label.setStyleSheet('color: #ccc; font-size: 11px;')
+        self._status_label.setObjectName('secondaryText')
         layout.addWidget(self._status_label)
 
     # ---- loading / filtering ----
@@ -262,6 +269,7 @@ class CharacterSidebar(QWidget):
                 # The image is decoded when the row scrolls near the
                 # viewport, not up front.
                 auto_load=False,
+                compact=True,
             )
             thumb.clicked.connect(self._on_thumb_clicked)
             thumb.double_clicked.connect(self._on_thumb_double_clicked)
@@ -596,6 +604,17 @@ class CharacterSidebar(QWidget):
         )
 
     # ---- maintenance ----
+
+    def refresh_font_size(self) -> None:
+        """Refresh painter icons and baked overlay font sizes."""
+        from src.ui.icons import get_icon
+
+        actions = self._search_box.actions()
+        if actions:
+            actions[0].setIcon(get_icon('search'))
+        for thumb in self._thumb_widgets:
+            thumb.refresh_font_size()
+        self._layout_rows()
 
     def refresh_card(self, char_id: int) -> None:
         """Update a single thumbnail in place from the DB."""

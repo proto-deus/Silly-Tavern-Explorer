@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (
     QSpinBox,
     QTabWidget,
     QTextEdit,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -140,6 +141,7 @@ class MainWindow(QMainWindow):
             self.restoreGeometry(geometry)
 
         central = QWidget()
+        central.setObjectName('appRoot')
         self.setCentralWidget(central)
         layout = QHBoxLayout(central)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -148,6 +150,10 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._sidebar)
 
         self._tabs = QTabWidget()
+        self._tabs.setObjectName('mainNavigation')
+        self._tabs.setDocumentMode(True)
+        self._tabs.tabBar().setExpanding(False)
+        self._tabs.tabBar().setElideMode(Qt.TextElideMode.ElideRight)
         layout.addWidget(self._tabs, 1)
 
         self._library_tab = LibraryTab(db)
@@ -163,13 +169,16 @@ class MainWindow(QMainWindow):
         self._tabs.addTab(self._lorebooks_tab, 'Lorebooks')
         self._tabs.addTab(self._ai_tab, 'Generate')
         self._tabs.addTab(self._test_tab, 'Test')
+        self._build_navigation_chrome()
 
         self._stats_label = QLabel()
-        self._stats_label.setStyleSheet('color: #aaa; padding: 0 6px;')
+        self._stats_label.setProperty('textRole', 'secondary')
+        self._stats_label.setStyleSheet('padding: 0 6px;')
         self._stats_label.setAccessibleName('Library statistics')
 
         self._filter_label = QLabel()
-        self._filter_label.setStyleSheet('color: #aaa; padding: 0 6px;')
+        self._filter_label.setProperty('textRole', 'secondary')
+        self._filter_label.setStyleSheet('padding: 0 6px;')
         self._filter_label.setAccessibleName('Filtered card count')
         self._filter_label.setVisible(False)
 
@@ -237,6 +246,73 @@ class MainWindow(QMainWindow):
         # Detection probes several drive roots and can take a while — defer
         # it (plus the first status refresh) until after the window paints.
         QTimer.singleShot(0, self._init_st_integration)
+
+    def _build_navigation_chrome(self) -> None:
+        """Add the workspace identity, command palette, and theme switch."""
+        from src.ui.icons import get_icon
+
+        brand = QLabel('ST EXPLORER')
+        brand.setObjectName('brandLabel')
+        brand.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        brand.setFixedHeight(48)
+        brand.setToolTip('SillyTavern character card workspace')
+        self._tabs.setCornerWidget(brand, Qt.Corner.TopLeftCorner)
+
+        actions = QWidget()
+        actions_layout = QHBoxLayout(actions)
+        actions_layout.setContentsMargins(4, 0, 8, 0)
+        actions_layout.setSpacing(3)
+
+        self._command_btn = QToolButton()
+        self._command_btn.setText('Quick actions')
+        self._command_btn.setIcon(get_icon('command'))
+        self._command_btn.setToolButtonStyle(
+            Qt.ToolButtonStyle.ToolButtonTextBesideIcon,
+        )
+        self._command_btn.setProperty('role', 'ghost')
+        self._command_btn.setToolTip('Open the command palette (Ctrl+K)')
+        self._command_btn.clicked.connect(self._on_command_palette)
+        actions_layout.addWidget(self._command_btn)
+
+        self._theme_btn = QToolButton()
+        self._theme_btn.setObjectName('themeToggle')
+        self._theme_btn.setProperty('role', 'ghost')
+        self._theme_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._theme_btn.clicked.connect(self._on_toggle_theme)
+        actions_layout.addWidget(self._theme_btn)
+        self._tabs.setCornerWidget(actions, Qt.Corner.TopRightCorner)
+
+        self._tab_icon_names = ('library', 'edit', 'gallery', 'book', 'generate', 'chat')
+        self._tabs.currentChanged.connect(
+            lambda _index: self._refresh_navigation_icons(),
+        )
+        self._refresh_navigation_icons()
+
+    def _refresh_navigation_icons(self) -> None:
+        """Refresh painter icons after a navigation or theme change."""
+        from src.ui.icons import get_icon
+        from src.ui.styles import current_palette
+
+        colours = current_palette()
+        for index, name in enumerate(getattr(self, '_tab_icon_names', ())):
+            colour = (
+                colours['accent'] if index == self._tabs.currentIndex()
+                else colours['fg_muted']
+            )
+            self._tabs.setTabIcon(index, get_icon(name, colour))
+        theme = load_theme()
+        next_theme = 'dark' if theme == 'light' else 'light'
+        self._theme_btn.setIcon(get_icon('moon' if theme == 'light' else 'sun'))
+        self._theme_btn.setToolTip(f'Switch to {next_theme} mode')
+        self._theme_btn.setAccessibleName(f'Switch to {next_theme} mode')
+        self._command_btn.setIcon(get_icon('command'))
+
+    def _on_toggle_theme(self) -> None:
+        """Switch between the light and dark workspaces in one click."""
+        theme = 'dark' if load_theme() == 'light' else 'light'
+        save_theme(theme)
+        self._apply_font_settings()
+        self.statusBar().showMessage(f'{theme.title()} mode enabled', 2000)
 
     def _init_st_integration(self) -> None:
         """Deferred SillyTavern bootstrap: autodetect, status, watcher."""
@@ -1003,6 +1079,8 @@ class MainWindow(QMainWindow):
         from src.ui.styles import apply_theme
 
         apply_theme(QApplication.instance(), load_font_size(), load_theme())
+        self._refresh_navigation_icons()
+        self._sidebar.refresh_font_size()
         for tab in (
             self._test_tab, self._library_tab, self._gallery_tab,
             self._edit_tab, self._ai_tab, self._lorebooks_tab,
@@ -1722,11 +1800,11 @@ class MainWindow(QMainWindow):
         from src.ui.spell_check import apply_enabled_to_all
 
         apply_enabled_to_all()
-        # A font size changed in Settings > App: re-apply the theme when the
-        # stored size differs from the one currently applied.
-        from src.ui.styles import base_font_size
+        # Re-apply when either appearance setting changed. Theme-only changes
+        # used to be ignored until the font size happened to change as well.
+        from src.ui.styles import base_font_size, current_theme
 
-        if base_font_size() != load_font_size():
+        if base_font_size() != load_font_size() or current_theme() != load_theme():
             self._apply_font_settings()
 
     def _on_tab_changed(self, index: int) -> None:

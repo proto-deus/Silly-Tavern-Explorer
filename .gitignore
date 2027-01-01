@@ -12,6 +12,4 @@ build/
 .venv/
 venv/
 .ruff_cache/
-changelog.md
-scripts/
 Dockerfile.nuitka

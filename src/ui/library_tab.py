@@ -6,7 +6,7 @@ import sqlite3
 from collections.abc import Sequence
 from pathlib import Path
 
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QRect, Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -385,6 +385,7 @@ class LibraryTab(QWidget):
         self.setAcceptDrops(True)
         self.db = db
         self._thumbnails: list[CardThumbnail] = []
+        self._empty_state: QWidget | None = None
         self._selected_id: int | None = None
         self._selection = SelectionModel()
         self._all_ids: list[int] = []
@@ -424,12 +425,18 @@ class LibraryTab(QWidget):
         self._zoom_timer.timeout.connect(self._apply_zoom)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setContentsMargins(18, 14, 18, 16)
+        layout.setSpacing(10)
 
         # Row 1: search + search modes + primary actions.
         toolbar = QHBoxLayout()
+        toolbar.setSpacing(8)
         self._search_edit = QLineEdit()
-        self._search_edit.setPlaceholderText('Search characters...')
+        self._search_edit.setObjectName('searchInput')
+        self._search_edit.setClearButtonEnabled(True)
+        self._search_edit.setPlaceholderText('Search by name, tags, creator, or notes...')
+        from src.ui.icons import add_search_icon
+        add_search_icon(self._search_edit)
         self._search_edit.textChanged.connect(self._on_search)
         toolbar.addWidget(self._search_edit, 1)
 
@@ -451,22 +458,32 @@ class LibraryTab(QWidget):
         self._fuzzy_cb.toggled.connect(self._apply_filters)
         toolbar.addWidget(self._fuzzy_cb)
 
-        import_btn = QPushButton('Import')
-        import_btn.setToolTip('Import a character card (PNG or JSON)')
-        import_btn.clicked.connect(self._import_card)
-        toolbar.addWidget(import_btn)
+        from src.ui.icons import get_icon
+        from src.ui.styles import current_palette
 
-        dup_btn = QPushButton('Find Duplicates')
-        dup_btn.clicked.connect(self.find_duplicates)
-        toolbar.addWidget(dup_btn)
+        self._import_btn = QPushButton('Import')
+        self._import_btn.setProperty('role', 'primary')
+        self._import_btn.setIcon(get_icon('plus', current_palette()['on_accent']))
+        self._import_btn.setToolTip('Import a character card (PNG or JSON)')
+        self._import_btn.clicked.connect(self._import_card)
+        toolbar.addWidget(self._import_btn)
 
-        refresh_btn = QPushButton('Refresh')
-        refresh_btn.clicked.connect(self.load_cards)
-        toolbar.addWidget(refresh_btn)
+        self._dup_btn = QPushButton('Find Duplicates')
+        self._dup_btn.setIcon(get_icon('duplicates'))
+        self._dup_btn.clicked.connect(self.find_duplicates)
+        toolbar.addWidget(self._dup_btn)
 
-        settings_btn = QPushButton('Settings')
-        settings_btn.clicked.connect(self._on_settings_requested)
-        toolbar.addWidget(settings_btn)
+        self._refresh_btn = QPushButton('Refresh')
+        self._refresh_btn.setProperty('role', 'ghost')
+        self._refresh_btn.setIcon(get_icon('refresh'))
+        self._refresh_btn.clicked.connect(self.load_cards)
+        toolbar.addWidget(self._refresh_btn)
+
+        self._settings_btn = QPushButton('Settings')
+        self._settings_btn.setProperty('role', 'ghost')
+        self._settings_btn.setIcon(get_icon('settings'))
+        self._settings_btn.clicked.connect(self._on_settings_requested)
+        toolbar.addWidget(self._settings_btn)
 
         layout.addLayout(toolbar)
 
@@ -507,6 +524,8 @@ class LibraryTab(QWidget):
         layout.addLayout(filter_row)
 
         filter_container = QWidget()
+        filter_container.setProperty('surface', 'panel')
+        filter_container.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         filter_layout = QVBoxLayout(filter_container)
         filter_layout.setContentsMargins(0, 4, 0, 4)
         filter_layout.setSpacing(2)
@@ -556,10 +575,13 @@ class LibraryTab(QWidget):
         line_h = max(16, self.fontMetrics().lineSpacing())
 
         splitter = QSplitter(Qt.Orientation.Vertical)
+        self._splitter = splitter
 
         grid_container = QWidget()
-        self._grid_layout = FlowLayout(grid_container, margin=8, h_spacing=8, v_spacing=8)
+        grid_container.setObjectName('libraryGridContents')
+        self._grid_layout = FlowLayout(grid_container, margin=10, h_spacing=14, v_spacing=14)
         self._grid_scroll = QScrollArea()
+        self._grid_scroll.setObjectName('libraryGrid')
         self._grid_scroll.setWidgetResizable(True)
         self._grid_scroll.setWidget(grid_container)
 
@@ -570,7 +592,7 @@ class LibraryTab(QWidget):
         status_layout.setContentsMargins(2, 0, 2, 0)
         status_layout.setSpacing(6)
         self._grid_status = QLabel('')
-        self._grid_status.setStyleSheet('color: #999;')
+        self._grid_status.setObjectName('secondaryText')
         status_layout.addWidget(self._grid_status)
         self._load_more_btn = QPushButton('Load More')
         self._load_more_btn.setToolTip('Show the next page of matching cards')
@@ -580,6 +602,7 @@ class LibraryTab(QWidget):
         self._grid_status_row.setVisible(False)
 
         grid_panel = QWidget()
+        self._grid_panel = grid_panel
         grid_panel_layout = QVBoxLayout(grid_panel)
         grid_panel_layout.setContentsMargins(0, 0, 0, 0)
         grid_panel_layout.setSpacing(2)
@@ -593,20 +616,24 @@ class LibraryTab(QWidget):
         self._summary_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
         detail_container = _DetailContainer(self._summary_scroll)
+        self._detail_container = detail_container
+        detail_container.setProperty('surface', 'panel')
+        detail_container.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         detail_layout = QVBoxLayout(detail_container)
-        detail_layout.setContentsMargins(8, 8, 8, 8)
+        detail_layout.setContentsMargins(16, 14, 16, 14)
+        detail_layout.setSpacing(8)
 
         self._detail_name = QLabel('Select a character')
-        self._detail_name.setStyleSheet('font-weight: bold; color: #e0e0e0;')
+        self._detail_name.setObjectName('sectionTitle')
         detail_layout.addWidget(self._detail_name)
 
         self._detail_meta = QLabel('')
-        self._detail_meta.setStyleSheet('color: #aaa;')
+        self._detail_meta.setObjectName('secondaryText')
         detail_layout.addWidget(self._detail_meta)
 
         rating_row = QHBoxLayout()
         rating_label = QLabel('Rating:')
-        rating_label.setStyleSheet('color: #aaa;')
+        rating_label.setObjectName('secondaryText')
         rating_row.addWidget(rating_label)
         self._detail_rating = RatingWidget()
         self._detail_rating.setEnabled(False)
@@ -617,6 +644,7 @@ class LibraryTab(QWidget):
 
         self._detail_tags = TagWidget(editable=False)
         tags_scroll = QScrollArea()
+        tags_scroll.setObjectName('detailTagsScroll')
         tags_scroll.setWidgetResizable(True)
         tags_scroll.setFrameShape(QFrame.Shape.NoFrame)
         tags_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -625,13 +653,15 @@ class LibraryTab(QWidget):
         # scaled with the configured font size.
         tags_scroll.setMaximumHeight(60 + line_h)
         tags_scroll.setWidget(self._detail_tags)
+        tags_scroll.setVisible(False)
+        self._detail_tags_scroll = tags_scroll
         detail_layout.addWidget(tags_scroll)
 
         self._detail_summary = QLabel('')
         self._detail_summary.setWordWrap(True)
+        self._detail_summary.setProperty('surface', 'subtle')
         self._detail_summary.setStyleSheet(
-            'color: #b0b0b0; font-style: italic; '
-            'padding: 6px 4px; background-color: #222; border-radius: 4px;'
+            'font-style: italic; padding: 10px; border-radius: 7px;'
         )
         self._summary_scroll.setWidget(self._detail_summary)
         self._summary_scroll.setVisible(False)
@@ -644,7 +674,7 @@ class LibraryTab(QWidget):
         self._detail_text.setMaximumHeight(220 + line_h)
         detail_layout.addWidget(self._detail_text)
 
-        btn_row = QHBoxLayout()
+        btn_row = FlowLayout(margin=0, h_spacing=6, v_spacing=6)
         self._fav_btn = QPushButton('Favorite')
         self._fav_btn.setCheckable(True)
         self._fav_btn.setEnabled(False)
@@ -681,6 +711,7 @@ class LibraryTab(QWidget):
         btn_row.addWidget(self._collections_btn)
 
         self._delete_btn = QPushButton('Delete')
+        self._delete_btn.setProperty('role', 'danger')
         self._delete_btn.setEnabled(False)
         self._delete_btn.clicked.connect(lambda: self._on_delete())
         btn_row.addWidget(self._delete_btn)
@@ -701,6 +732,7 @@ class LibraryTab(QWidget):
         btn_row.addWidget(self._open_folder_btn)
 
         self._bulk_delete_btn = QPushButton('Bulk Delete')
+        self._bulk_delete_btn.setProperty('role', 'danger')
         self._bulk_delete_btn.setVisible(False)
         self._bulk_delete_btn.clicked.connect(self._on_bulk_delete)
         btn_row.addWidget(self._bulk_delete_btn)
@@ -736,7 +768,6 @@ class LibraryTab(QWidget):
             self._bulk_export_json_btn,
         ]
 
-        btn_row.addStretch()
         detail_layout.addLayout(btn_row)
 
         splitter.addWidget(detail_container)
@@ -885,6 +916,58 @@ class LibraryTab(QWidget):
         # The chips re-wrap as the window narrows, so the bar has to
         # re-measure its rows.
         self._sync_filter_bar_height()
+        self._update_splitter_orientation()
+        QTimer.singleShot(0, self._sync_detail_content_heights)
+
+    def _sync_detail_content_heights(self) -> None:
+        """Fit optional detail sections to their content instead of their maxima."""
+        tags_scroll = getattr(self, '_detail_tags_scroll', None)
+        if tags_scroll is not None and tags_scroll.isVisible():
+            line_h = max(16, self.fontMetrics().lineSpacing())
+            cap = 60 + line_h
+            content_h = self._detail_tags.sizeHint().height() + 6
+            tags_scroll.setFixedHeight(max(34, min(cap, content_h)))
+
+        summary_scroll = getattr(self, '_summary_scroll', None)
+        if summary_scroll is None or not summary_scroll.isVisible():
+            return
+        width = max(120, summary_scroll.viewport().width() - 24)
+        metrics = self._detail_summary.fontMetrics()
+        bounds = metrics.boundingRect(
+            QRect(0, 0, width, 10000),
+            Qt.TextFlag.TextWordWrap,
+            self._detail_summary.text(),
+        )
+        line_h = max(16, metrics.lineSpacing())
+        cap = _summary_max_height(self._detail_container.height(), line_h)
+        summary_scroll.setFixedHeight(max(48, min(cap, bounds.height() + 26)))
+
+    def _update_splitter_orientation(self) -> None:
+        """Keep the grid usable on narrow and short desktop windows.
+
+        A bottom inspector is comfortable on a wide display. On smaller
+        windows it leaves only a sliver of the grid, so the inspector moves
+        to a resizable column and its actions wrap with a FlowLayout.
+        """
+        splitter = getattr(self, '_splitter', None)
+        if splitter is None:
+            return
+        horizontal = self.width() < 1240
+        orientation = (
+            Qt.Orientation.Horizontal if horizontal else Qt.Orientation.Vertical
+        )
+        if splitter.orientation() == orientation:
+            return
+        splitter.setOrientation(orientation)
+        if horizontal:
+            detail_width = min(400, max(330, self.width() // 3))
+            splitter.setSizes([max(360, self.width() - detail_width), detail_width])
+        else:
+            line_h = max(16, self.fontMetrics().lineSpacing())
+            splitter.setSizes([
+                max(360, self.height() - _detail_pane_initial_height(line_h)),
+                _detail_pane_initial_height(line_h),
+            ])
 
     def _open_tag_filter_dialog(self) -> None:
         from src.ui.widgets.tag_filter_dialog import TagFilterDialog
@@ -1029,6 +1112,11 @@ class LibraryTab(QWidget):
         self.status_message.emit(msg, 2000)
 
     def _clear_grid(self) -> None:
+        if self._empty_state is not None:
+            self._empty_state.hide()
+            self._empty_state.setParent(None)
+            self._empty_state.deleteLater()
+            self._empty_state = None
         for thumb in self._thumbnails:
             thumb.hide()
             thumb.setParent(None)
@@ -1054,6 +1142,8 @@ class LibraryTab(QWidget):
         self._clear_grid()
         for entry in entries:
             self._add_thumbnail(entry)
+        if not entries:
+            self._show_empty_state()
         self._all_ids = [e['id'] for e in entries]
         # Drop any selection that no longer exists after the filter/sort.
         self._selection.prune(set(self._all_ids))
@@ -1081,6 +1171,39 @@ class LibraryTab(QWidget):
         if scroll_pos > 0:
             # After layout settles (the content height may not be final yet).
             QTimer.singleShot(0, _restore)
+
+    def _show_empty_state(self) -> None:
+        """Explain the empty library or filter result instead of showing a void."""
+        empty = QWidget()
+        empty.setObjectName('emptyState')
+        empty.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        empty.setFixedSize(440, 150)
+        empty_layout = QVBoxLayout(empty)
+        empty_layout.setContentsMargins(24, 22, 24, 22)
+        empty_layout.setSpacing(7)
+
+        filtered = bool(
+            self._search_edit.text().strip()
+            or self._selected_filter_tags
+            or self._favorites_only_cb.isChecked()
+            or self._collection_filter.selected_values()
+        )
+        title = QLabel('No matching characters' if filtered else 'Build your character library')
+        title.setObjectName('sectionTitle')
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_layout.addWidget(title)
+        message = QLabel(
+            'Try a different search or clear the active filters.'
+            if filtered else
+            'Import a PNG or JSON character card to get started.\n'
+            'You can also drop cards anywhere in this window.'
+        )
+        message.setObjectName('secondaryText')
+        message.setWordWrap(True)
+        message.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_layout.addWidget(message)
+        self._empty_state = empty
+        self._grid_layout.addWidget(empty)
 
     def _update_grid_status(self) -> None:
         """Publish the filter result and refresh the load-more row.
@@ -1214,6 +1337,7 @@ class LibraryTab(QWidget):
             except (json.JSONDecodeError, TypeError, ValueError):
                 pass
         self._detail_tags.set_tags(tags)
+        self._detail_tags_scroll.setVisible(bool(tags))
 
         summary = entry.get('creator_notes', '')
         if summary and summary.strip():
@@ -1264,6 +1388,8 @@ class LibraryTab(QWidget):
         except (TypeError, ValueError):
             rating_value = 0
         self._detail_rating.set_rating(rating_value)
+        self._sync_detail_content_heights()
+        QTimer.singleShot(0, self._sync_detail_content_heights)
 
     # ---- Multi-select ----
 
@@ -1295,6 +1421,7 @@ class LibraryTab(QWidget):
             self._detail_name.setText(f"{count} cards selected")
             self._detail_meta.setText('Use bulk actions below.')
             self._detail_tags.set_tags([])
+            self._detail_tags_scroll.setVisible(False)
             self._detail_summary.setText('')
             self._summary_scroll.setVisible(False)
             self._detail_text.clear()
@@ -1316,6 +1443,7 @@ class LibraryTab(QWidget):
         self._detail_name.setText('Select a character')
         self._detail_meta.setText('')
         self._detail_tags.set_tags([])
+        self._detail_tags_scroll.setVisible(False)
         self._detail_summary.setText('')
         self._summary_scroll.setVisible(False)
         self._detail_text.clear()
@@ -1329,12 +1457,22 @@ class LibraryTab(QWidget):
         return self._selection.selected_ids
 
     def refresh_font_size(self) -> None:
-        """Recompute baked font-dependent heights after a theme change."""
+        """Recompute baked font and icon styling after an appearance change."""
+        from src.ui.icons import get_icon
+        from src.ui.styles import current_palette
+
         self._sync_filter_bar_height()
         self._sync_chip_heights()
-        # The rating stars carry their own pixel size, so they have to be
-        # told about the new one.
         self._detail_rating.refresh_font_size()
+        for thumb in self._thumbnails:
+            thumb.refresh_font_size()
+        actions = self._search_edit.actions()
+        if actions:
+            actions[0].setIcon(get_icon('search'))
+        self._import_btn.setIcon(get_icon('plus', current_palette()['on_accent']))
+        self._dup_btn.setIcon(get_icon('duplicates'))
+        self._refresh_btn.setIcon(get_icon('refresh'))
+        self._settings_btn.setIcon(get_icon('settings'))
 
     def invalidate_card_cache(self) -> None:
         """Drop the per-card CharacterCard cache.

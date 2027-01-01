@@ -66,7 +66,7 @@ class SyncDiffDialog(QDialog):
         layout = QVBoxLayout(self)
 
         self._summary_label = QLabel(summarize_diffs(self._diffs))
-        self._summary_label.setStyleSheet('color: #ccc;')
+        self._summary_label.setObjectName('secondaryText')
         self._summary_label.setWordWrap(True)
         layout.addWidget(self._summary_label)
 

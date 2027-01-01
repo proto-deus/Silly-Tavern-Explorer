@@ -264,13 +264,15 @@ class EditTab(QWidget):
         QTimer.singleShot(0, self._prewarm_token_counter)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(16, 12, 12, 12)
 
         right_container = QWidget()
         right_layout = QVBoxLayout(right_container)
         right_layout.setContentsMargins(0, 0, 0, 0)
 
         header_container = QWidget()
+        header_container.setProperty('surface', 'panel')
+        header_container.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         header_vlayout = QVBoxLayout(header_container)
         header_vlayout.setContentsMargins(0, 0, 0, 0)
         header_vlayout.setSpacing(0)
@@ -306,9 +308,11 @@ class EditTab(QWidget):
         self._duplicate_btn.clicked.connect(self.duplicate_card)
         header_row.addWidget(self._duplicate_btn)
         new_character_btn = QPushButton('New Character')
+        new_character_btn.setProperty('role', 'primary')
         new_character_btn.clicked.connect(self._on_new_character)
         header_row.addWidget(new_character_btn)
         settings_btn = QPushButton('Settings')
+        settings_btn.setProperty('role', 'ghost')
         settings_btn.clicked.connect(self._on_settings_requested)
         header_row.addWidget(settings_btn)
         header_vlayout.addLayout(header_row)
@@ -316,7 +320,7 @@ class EditTab(QWidget):
         title_row = QHBoxLayout()
         title_row.setContentsMargins(8, 6, 20, 0)
         header = QLabel('Select a character to edit')
-        header.setStyleSheet('font-weight: bold; color: #e0e0e0;')
+        header.setObjectName('pageTitle')
         self._header = header
         title_row.addWidget(header)
         title_row.addStretch()
@@ -325,7 +329,7 @@ class EditTab(QWidget):
         token_row = QHBoxLayout()
         token_row.setContentsMargins(8, 0, 20, 4)
         self._token_label = QLabel('Tokens: 0 (permanent) / 0 (full)')
-        self._token_label.setStyleSheet('color: #aaa;')
+        self._token_label.setObjectName('secondaryText')
         token_row.addWidget(self._token_label)
         token_row.addStretch()
         header_vlayout.addLayout(token_row)
@@ -336,10 +340,12 @@ class EditTab(QWidget):
         right_scroll.setWidgetResizable(True)
         form_container = QWidget()
         form_layout = QVBoxLayout(form_container)
-        form_layout.setContentsMargins(8, 8, 20, 8)
+        form_layout.setContentsMargins(8, 12, 20, 8)
+        form_layout.setSpacing(10)
 
-        self._name_token_label = QLabel('Name: (0 Tokens)')
-        self._name_token_label.setStyleSheet('font-weight: bold; color: #ccc; margin-top: 6px;')
+        self._name_token_label = QLabel('Name · 0 tokens')
+        self._name_token_label.setProperty('textRole', 'secondary')
+        self._name_token_label.setStyleSheet('font-weight: 600; margin-top: 4px;')
         form_layout.addWidget(self._name_token_label)
         self._name_edit = QLineEdit()
         self._name_edit.textChanged.connect(self._update_token_count)
@@ -502,6 +508,7 @@ class EditTab(QWidget):
         btn_row = QHBoxLayout()
         btn_row.setContentsMargins(8, 4, 8, 8)
         save_btn = QPushButton('Save')
+        save_btn.setProperty('role', 'primary')
         save_btn.clicked.connect(self.save)
         btn_row.addWidget(save_btn)
         export_png_btn = QPushButton('Export as PNG')
@@ -514,6 +521,7 @@ class EditTab(QWidget):
         revert_btn.clicked.connect(self.revert)
         btn_row.addWidget(revert_btn)
         delete_btn = QPushButton('Delete')
+        delete_btn.setProperty('role', 'danger')
         delete_btn.clicked.connect(self.delete_card)
         btn_row.addWidget(delete_btn)
         btn_row.addStretch()
@@ -678,7 +686,8 @@ class EditTab(QWidget):
 
     def _make_label(self, text: str) -> QLabel:
         lbl = QLabel(text)
-        lbl.setStyleSheet('font-weight: bold; color: #ccc; margin-top: 6px;')
+        lbl.setProperty('textRole', 'secondary')
+        lbl.setStyleSheet('font-weight: 600; margin-top: 4px;')
         return lbl
 
     def _collapse_all_sections(self) -> None:
@@ -938,7 +947,7 @@ class EditTab(QWidget):
         perm = field_tokens['name'] + field_tokens['desc'] + field_tokens['pers'] + field_tokens['scen']
         full = perm + field_tokens['first'] + field_tokens['example'] + field_tokens['sys'] + field_tokens['phi']
         self._token_label.setText(f'Tokens: {perm:,} (permanent) / {full:,} (full)')
-        self._name_token_label.setText(f'Name: ({field_tokens["name"]:,} Tokens)')
+        self._name_token_label.setText(f'Name · {field_tokens["name"]:,} tokens')
         self._desc_section.set_token_count(field_tokens['desc'])
         self._pers_section.set_token_count(field_tokens['pers'])
         self._scen_section.set_token_count(field_tokens['scen'])
@@ -981,17 +990,13 @@ class EditTab(QWidget):
         row_layout.setContentsMargins(0, 2, 0, 0)
         row_layout.setSpacing(4)
         label = QLabel(f'Greeting {idx}:')
-        label.setStyleSheet('font-weight: bold; color: #aaa;')
+        label.setObjectName('secondaryText')
         row_layout.addWidget(label)
         row_layout.addStretch()
-        del_btn = QPushButton('x')
-        del_btn.setFixedSize(16, 16)
+        del_btn = QPushButton('×')
+        del_btn.setObjectName('tagRemove')
+        del_btn.setFixedSize(20, 20)
         del_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        del_btn.setStyleSheet(
-            'QPushButton { background: transparent; color: #999; border: none;'
-            ' padding: 0px; font-weight: bold; }'
-            ' QPushButton:hover { color: #ff6666; }'
-        )
         row_layout.addWidget(del_btn)
         insert_pos = self._alt_greeting_layout.count() - 1
         self._alt_greeting_layout.insertWidget(insert_pos, row)
@@ -1091,7 +1096,7 @@ class EditTab(QWidget):
         full = perm + field_tokens['first'] + field_tokens['example'] + field_tokens['sys'] + field_tokens['phi']
         self._token_label.setText(f'Tokens: {perm:,} (permanent) / {full:,} (full)')
 
-        self._name_token_label.setText(f'Name: ({field_tokens["name"]:,} Tokens)')
+        self._name_token_label.setText(f'Name · {field_tokens["name"]:,} tokens')
         self._desc_section.set_token_count(field_tokens['desc'])
         self._pers_section.set_token_count(field_tokens['pers'])
         self._scen_section.set_token_count(field_tokens['scen'])
@@ -1471,7 +1476,7 @@ class EditTab(QWidget):
             self._char_book_btn.setEnabled(False)
             self._extensions_btn.setEnabled(False)
             self._token_label.setText('Tokens: 0 (permanent) / 0 (full)')
-            self._name_token_label.setText('Name: (0 Tokens)')
+            self._name_token_label.setText('Name · 0 tokens')
             for section in self._sections:
                 section.set_token_count(0)
         finally:

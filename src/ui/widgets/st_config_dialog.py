@@ -91,7 +91,7 @@ class STConfigDialog(QDialog):
         path_layout.addWidget(self._candidates_list)
 
         self._status_label = QLabel('')
-        self._status_label.setStyleSheet('color: #aaa;')
+        self._status_label.setObjectName('secondaryText')
         path_layout.addWidget(self._status_label)
 
         layout.addWidget(path_group)
@@ -118,7 +118,7 @@ class STConfigDialog(QDialog):
             'Lorebooks tab. Leave this as-is to follow the characters directory.'
         )
         worlds_hint.setWordWrap(True)
-        worlds_hint.setStyleSheet('color: #888;')
+        worlds_hint.setObjectName('secondaryText')
         worlds_layout.addWidget(worlds_hint)
 
         layout.addWidget(worlds_group)
@@ -145,7 +145,7 @@ class STConfigDialog(QDialog):
             'Leave this as-is to follow the characters directory.'
         )
         images_hint.setWordWrap(True)
-        images_hint.setStyleSheet('color: #888;')
+        images_hint.setObjectName('secondaryText')
         images_layout.addWidget(images_hint)
 
         layout.addWidget(images_group)

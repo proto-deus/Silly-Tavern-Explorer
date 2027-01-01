@@ -180,14 +180,15 @@ class LorebooksTab(QWidget):
 
     def _build_ui(self) -> None:
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setContentsMargins(18, 14, 18, 16)
+        layout.setSpacing(12)
 
         layout.addWidget(self._build_left_panel())
 
         right = QVBoxLayout()
         header_row = QHBoxLayout()
         title = QLabel('Lorebooks')
-        title.setStyleSheet('font-weight: bold; color: #e0e0e0;')
+        title.setObjectName('pageTitle')
         header_row.addWidget(title)
         header_row.addStretch()
         self._use_context_cb = QCheckBox('Use card context')
@@ -200,13 +201,14 @@ class LorebooksTab(QWidget):
         self._use_context_cb.toggled.connect(self._on_use_context_toggled)
         header_row.addWidget(self._use_context_cb)
         self._card_label = QLabel('')
-        self._card_label.setStyleSheet('color: #6cb6ff;')
+        self._card_label.setObjectName('accentText')
         self._card_label.setToolTip(
             'The character selected in the sidebar is used as context for AI '
             'generation so lore stays consistent with it.'
         )
         header_row.addWidget(self._card_label)
         settings_btn = QPushButton('Settings')
+        settings_btn.setProperty('role', 'ghost')
         settings_btn.clicked.connect(lambda: self.settings_requested.emit())
         header_row.addWidget(settings_btn)
         right.addLayout(header_row)
@@ -219,13 +221,22 @@ class LorebooksTab(QWidget):
 
     def _build_left_panel(self) -> QWidget:
         panel = QWidget()
-        panel.setFixedWidth(260)
+        panel.setProperty('surface', 'panel')
+        panel.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        panel.setFixedWidth(280)
         v = QVBoxLayout(panel)
-        v.setContentsMargins(0, 0, 0, 0)
+        v.setContentsMargins(12, 12, 12, 12)
+        v.setSpacing(9)
+
+        heading = QLabel('Your collection')
+        heading.setObjectName('sectionTitle')
+        v.addWidget(heading)
 
         self._search = QLineEdit()
         self._search.setPlaceholderText('Search lorebooks...')
         self._search.setClearButtonEnabled(True)
+        from src.ui.icons import add_search_icon
+        add_search_icon(self._search)
         self._search.textChanged.connect(self._filter_books)
         v.addWidget(self._search)
 
@@ -235,9 +246,11 @@ class LorebooksTab(QWidget):
 
         row1 = QHBoxLayout()
         new_btn = QPushButton('New')
+        new_btn.setProperty('role', 'primary')
         new_btn.clicked.connect(self._on_new_book)
         row1.addWidget(new_btn)
         self._del_btn = QPushButton('Delete')
+        self._del_btn.setProperty('role', 'danger')
         self._del_btn.clicked.connect(self._on_delete_book)
         row1.addWidget(self._del_btn)
         v.addLayout(row1)
@@ -262,7 +275,7 @@ class LorebooksTab(QWidget):
         v.addLayout(row3)
 
         hint = QLabel('Changes save automatically.')
-        hint.setStyleSheet('color: #777; ')
+        hint.setObjectName('secondaryText')
         v.addWidget(hint)
         return panel
 
@@ -282,7 +295,7 @@ class LorebooksTab(QWidget):
         self._scan_depth_spin.setSpecialValueText('None')
         depth_row.addWidget(self._scan_depth_spin)
         budget_label = QLabel('Token Budget:')
-        budget_label.setStyleSheet('color: #aaa;')
+        budget_label.setObjectName('secondaryText')
         depth_row.addWidget(budget_label)
         self._token_budget_spin = QSpinBox()
         self._token_budget_spin.setRange(0, 999999)
@@ -296,7 +309,7 @@ class LorebooksTab(QWidget):
 
         stats_row = QHBoxLayout()
         self._stats_label = QLabel('')
-        self._stats_label.setStyleSheet('color: #777;')
+        self._stats_label.setObjectName('secondaryText')
         stats_row.addWidget(self._stats_label)
         stats_row.addStretch()
         self._book_ext_btn = QPushButton('Extensions...')
@@ -382,6 +395,7 @@ class LorebooksTab(QWidget):
 
         row3 = QHBoxLayout()
         self._gen_full_btn = QPushButton('Generate Full Book')
+        self._gen_full_btn.setProperty('role', 'primary')
         self._gen_full_btn.setToolTip(
             'Generate a complete set of entries from the concept. Applying the '
             'result REPLACES this book\'s entries.'
@@ -410,6 +424,7 @@ class LorebooksTab(QWidget):
 
         row4 = QHBoxLayout()
         self._apply_btn = QPushButton('Apply Result')
+        self._apply_btn.setProperty('role', 'primary')
         self._apply_btn.setEnabled(False)
         self._apply_btn.clicked.connect(self._on_apply_result)
         row4.addWidget(self._apply_btn)
@@ -423,6 +438,14 @@ class LorebooksTab(QWidget):
 
         self._ai_gen_btns = [self._gen_full_btn, self._gen_more_btn, self._gen_entry_btn]
         return group
+
+    def refresh_font_size(self) -> None:
+        """Refresh the search icon after an appearance change."""
+        from src.ui.icons import get_icon
+
+        actions = self._search.actions()
+        if actions:
+            actions[0].setIcon(get_icon('search'))
 
     # ---- book list ----
 

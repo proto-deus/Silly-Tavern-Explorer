@@ -42,7 +42,8 @@ class NewCharacterDialog(QDialog):
         layout = QVBoxLayout(self)
 
         name_label = QLabel('Character name:')
-        name_label.setStyleSheet('font-weight: bold; color: #ccc;')
+        name_label.setProperty('textRole', 'secondary')
+        name_label.setStyleSheet('font-weight: 600;')
         layout.addWidget(name_label)
 
         self._name_edit = QLineEdit()
@@ -50,13 +51,14 @@ class NewCharacterDialog(QDialog):
         layout.addWidget(self._name_edit)
 
         img_label = QLabel('Character image (optional):')
-        img_label.setStyleSheet('font-weight: bold; color: #ccc; margin-top: 8px;')
+        img_label.setProperty('textRole', 'secondary')
+        img_label.setStyleSheet('font-weight: 600; margin-top: 8px;')
         layout.addWidget(img_label)
 
         self._image_preview = QLabel('No image selected')
         self._image_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._image_preview.setMinimumHeight(180)
-        self._image_preview.setStyleSheet('color: #888; border: 1px dashed #444;')
+        self._image_preview.setObjectName('imagePreview')
         layout.addWidget(self._image_preview)
 
         img_row = QHBoxLayout()

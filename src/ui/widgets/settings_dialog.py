@@ -39,6 +39,7 @@ from src.provider_capabilities import (
     rejects_unknown_parameters,
     unsupported_settings,
 )
+from src.ui.styles import current_palette
 from src.settings_manager import (
     apply_logging_enabled,
     load_active_persona_id,
@@ -280,7 +281,7 @@ class _APIPanel(QWidget):
         # saved" and tempt the user to save over the real ciphertext.
         self._key_warning = QLabel('')
         self._key_warning.setWordWrap(True)
-        self._key_warning.setStyleSheet('color: #e0a030; ')
+        self._key_warning.setProperty('textRole', 'warning')
         self._key_warning.setVisible(False)
         form.addRow('', self._key_warning)
 
@@ -288,7 +289,7 @@ class _APIPanel(QWidget):
         # to a remote host (loopback is exempt: that is the local-server case).
         self._url_warning = QLabel('')
         self._url_warning.setWordWrap(True)
-        self._url_warning.setStyleSheet('color: #e0a030; ')
+        self._url_warning.setProperty('textRole', 'warning')
         self._url_warning.setVisible(False)
         form.addRow('', self._url_warning)
 
@@ -305,7 +306,7 @@ class _APIPanel(QWidget):
         form.addRow('Model:', model_row)
 
         self._status_label = QLabel('')
-        self._status_label.setStyleSheet('color: #aaa; ')
+        self._status_label.setObjectName('secondaryText')
         form.addRow('', self._status_label)
         layout.addWidget(conn_group)
         layout.addStretch()
@@ -528,7 +529,7 @@ class _LLMPanel(QWidget):
         layout.addWidget(self._grey_unsupported)
         self._provider_note = QLabel('')
         self._provider_note.setWordWrap(True)
-        self._provider_note.setStyleSheet('color: #e0a030;')
+        self._provider_note.setProperty('textRole', 'warning')
         self._provider_note.setVisible(False)
         layout.addWidget(self._provider_note)
 
@@ -752,7 +753,7 @@ class _LLMPanel(QWidget):
     def _register_row(self, key: str, text: str, widget: QWidget) -> QLabel:
         """Create the label of a setting row and remember it for flagging."""
         label = QLabel(text)
-        label.setStyleSheet('color: #ccc;')
+        label.setObjectName('secondaryText')
         self._rows[key] = (label, widget, text, widget.toolTip())
         return label
 
@@ -796,14 +797,14 @@ class _LLMPanel(QWidget):
                     if strict else 'the server will ignore it'
                 )
                 label.setText(f'{text} (not supported by {provider})')
-                label.setStyleSheet('color: #e0a030;')
+                label.setStyleSheet(f'color: {current_palette()["warning"]};')
                 widget.setToolTip(
                     f'{provider} does not implement this setting: {effect}.'
                 )
                 widget.setEnabled(not grey)
             else:
                 label.setText(text)
-                label.setStyleSheet('color: #ccc;')
+                label.setStyleSheet(f'color: {current_palette()["fg_muted"]};')
                 widget.setToolTip(tooltip)
                 widget.setEnabled(True)
         self._refresh_provider_note(provider, unsupported)
@@ -1412,7 +1413,7 @@ class _TestPanel(QWidget):
         expr_form.addRow('Sprite height (%):', self._vn_sprite_height[0])
 
         hint = QLabel('Uses SillyTavern expression images (Settings -> ST paths).')
-        hint.setStyleSheet('color: #888;')
+        hint.setObjectName('secondaryText')
         hint.setWordWrap(True)
         expr_form.addRow(hint)
         layout.addWidget(expr_group)
@@ -1502,7 +1503,7 @@ class _EncryptionPanel(QWidget):
 
         self._note = QLabel('')
         self._note.setWordWrap(True)
-        self._note.setStyleSheet('color: #888888;')
+        self._note.setObjectName('secondaryText')
         layout.addWidget(self._note)
 
         actions = QGroupBox('Actions')

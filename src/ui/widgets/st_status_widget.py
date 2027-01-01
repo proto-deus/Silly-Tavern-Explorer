@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
-from PyQt6.QtWidgets import QLabel, QWidget
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
 from src.settings_manager import load_st_characters_path
 from src.sillytavern_sync import list_st_characters
@@ -54,8 +54,13 @@ class STStatusWidget(QWidget):
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self._label = QLabel('ST: Not configured')
-        self._label.setStyleSheet('color: #aaa; padding: 0 6px;')
-        self.setFixedSize(220, 20)
+        self._label.setObjectName('secondaryText')
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(6, 0, 6, 0)
+        layout.addWidget(self._label)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip('Configure the SillyTavern connection')
+        self.setFixedSize(220, 24)
         self._count_worker: _StCountWorker | None = None
         self._refresh_gen = 0
         self._debounce_timer = QTimer(self)

@@ -19,6 +19,7 @@ from PyQt6.QtWidgets import (
 from src import ai_prompts
 from src.card_models import CharacterCard
 from src.ui.spell_check import SpellCheckPlainTextEdit
+from src.ui.styles import current_palette
 
 # Sample fields used for the live preview substitution.
 _SAMPLE_CARD = CharacterCard(
@@ -76,13 +77,13 @@ class _PromptTab(QWidget):
 
             hint = QLabel(self._placeholder_hint(key))
             hint.setWordWrap(True)
-            hint.setStyleSheet('color: #999;')
+            hint.setObjectName('secondaryText')
             layout.addWidget(hint)
             self._hints[key] = hint
 
         self._warning = QLabel('')
         self._warning.setWordWrap(True)
-        self._warning.setStyleSheet('color: #e0a33a;')
+        self._warning.setProperty('textRole', 'warning')
         self._warning.setVisible(False)
         layout.addWidget(self._warning)
 
@@ -91,17 +92,14 @@ class _PromptTab(QWidget):
         self._preview_box = QPlainTextEdit()
         self._preview_box.setReadOnly(True)
         self._preview_box.setWordWrapMode(QTextOption.WrapMode.WordWrap)
-        self._preview_box.setStyleSheet(
-            'QPlainTextEdit { color: #b0b0b0; background-color: #222; '
-            'border: none; border-radius: 4px; padding: 6px; }'
-        )
         layout.addWidget(self._preview_box, 1)
 
         self._refresh()
 
     def _make_label(self, label: str) -> QLabel:
         lbl = QLabel(label)
-        lbl.setStyleSheet('font-weight: bold; color: #ccc; margin-top: 6px;')
+        lbl.setProperty('textRole', 'secondary')
+        lbl.setStyleSheet('font-weight: 600; margin-top: 6px;')
         return lbl
 
     def _placeholder_hint(self, key: str) -> str:
@@ -133,14 +131,14 @@ class _PromptTab(QWidget):
             hint = self._hints.get(key)
             if hint is not None:
                 if unknown:
-                    hint.setStyleSheet('color: #e0a33a;')
+                    hint.setStyleSheet(f'color: {current_palette()["warning"]};')
                     hint.setText(
                         'Unknown placeholder(s): '
                         + ', '.join('{' + p + '}' for p in unknown)
                         + ' - they resolve to an empty string.',
                     )
                 else:
-                    hint.setStyleSheet('color: #999;')
+                    hint.setStyleSheet(f'color: {current_palette()["fg_muted"]};')
                     hint.setText(self._placeholder_hint(key))
             if unknown:
                 problems.append(f'{key}: ' + ', '.join(unknown))

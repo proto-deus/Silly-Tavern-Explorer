@@ -88,7 +88,7 @@ class LorebookSyncDialog(QDialog):
 
         header_row = QHBoxLayout()
         self._path_label = QLabel('')
-        self._path_label.setStyleSheet('color: #ccc;')
+        self._path_label.setObjectName('secondaryText')
         header_row.addWidget(self._path_label)
         header_row.addStretch()
         refresh_btn = QPushButton('Refresh')
@@ -161,7 +161,7 @@ class LorebookSyncDialog(QDialog):
         layout.addLayout(btn_row)
 
         self._status_label = QLabel('')
-        self._status_label.setStyleSheet('color: #aaa; ')
+        self._status_label.setObjectName('secondaryText')
         layout.addWidget(self._status_label)
 
         self._update_path_label()
