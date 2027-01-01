@@ -115,7 +115,15 @@ if ($Mode -eq 'onedir') {
     $dist = 'dist-nuitka\main.dist'
     $folder = 'dist-nuitka\STExplorer'
     if (Test-Path $dist) {
-        Move-Item $dist $folder
+        # robocopy merges into the target folder and retries files that are
+        # briefly locked (e.g. antivirus scanning a freshly written DLL) -
+        # Move-Item aborts partway on the first lock and leaves a split dist.
+        robocopy $dist $folder /E /MOVE /NFL /NDL /NJH /R:5 /W:2 | Out-Null
+        if ($LASTEXITCODE -ge 8) {
+            Write-Host "Move failed (robocopy exit code $LASTEXITCODE) - check the output above." -ForegroundColor Yellow
+            exit 1
+        }
+        Remove-Item -Recurse -Force $dist -ErrorAction SilentlyContinue
         $zip = "dist-nuitka\STExplorer-win64-v$Version.zip"
         Write-Host "Creating release zip..."
         Compress-Archive -Path "$folder\*" -DestinationPath $zip -Force
