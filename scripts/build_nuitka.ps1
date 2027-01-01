@@ -107,6 +107,10 @@ if ($LASTEXITCODE -eq 0 -and (Test-Path $spellDict)) {
 Write-Host 'Running Nuitka (compiles to C; first build can take a long time)...'
 Write-Host "Version: $fileVersion"
 python -m nuitka main.py @nuitkaArgs
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Nuitka build failed (exit code $LASTEXITCODE) - not packaging a possibly-broken result." -ForegroundColor Yellow
+    exit $LASTEXITCODE
+}
 
 # Report the output location. In onedir mode Nuitka leaves 'main.dist'; give
 # it the release folder name and zip it for distribution.
