@@ -17,7 +17,7 @@ cd /work
 
 MODE="${NUITKA_BUILD_MODE:-onefile}"
 
-VERSION=$(grep -m1 '^version = ' pyproject.toml | sed 's/version = "\(.*\)"/\1/')
+VERSION=$(grep -m1 '^version = ' pyproject.toml | sed 's/version = "\(.*\)"/\1/' | tr -d '\r')
 FILE_VERSION=$(echo "$VERSION" | tr -cd '0-9.' | awk -F. '{printf "%d.%d.%d.%d", $1, $2, $3, $4}')
 
 # Pre-cached in the image (TIKTOKEN_CACHE_DIR); warn if missing.
