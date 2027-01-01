@@ -228,19 +228,33 @@ class TestObjectivesDialog:
         auto_states = []
         complete_states = []
         dynamic_states = []
+        guidance_states = []
         dlg.auto_generate_changed.connect(auto_states.append)
         dlg.auto_complete_changed.connect(complete_states.append)
         dlg.dynamic_changed.connect(dynamic_states.append)
+        dlg.guidance_changed.connect(guidance_states.append)
         dlg.set_auto_generate(True)
         dlg.set_auto_complete(True)
         dlg.set_dynamic(True)
         dlg.set_count(9)
+        dlg.set_guidance('{{char}} plays a supervillain')
         assert dlg._auto_check.isChecked()
         assert dlg._complete_check.isChecked()
         assert dlg._dynamic_check.isChecked()
         assert dlg.count() == 9
+        assert dlg.guidance() == '{{char}} plays a supervillain'
         # Programmatic updates are silent.
-        assert auto_states == [] and complete_states == [] and dynamic_states == []
+        assert (
+            auto_states == [] and complete_states == []
+            and dynamic_states == [] and guidance_states == []
+        )
+
+    def test_guidance_edit_emits(self, qapp):
+        dlg = self._dialog(qapp)
+        states = []
+        dlg.guidance_changed.connect(states.append)
+        dlg._guidance_edit.setText('{{char}} is a supervillain')
+        assert states == ['{{char}} is a supervillain']
 
     def test_set_generating_flips_the_button(self, qapp):
         dlg = self._dialog(qapp)

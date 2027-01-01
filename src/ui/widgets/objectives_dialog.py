@@ -6,7 +6,9 @@ batch of objectives (``generate_requested`` carries the requested count),
 the auto-generate checkbox mirrors the global "generate before the first
 reply" setting, the auto-complete checkbox lets the model mark objectives
 as completed as the chat progresses, and the dynamic-objectives checkbox
-has it generate replacements when the active list shrinks.  Like the
+has it generate replacements when the active list shrinks.  The guidance
+box carries the user's own steer (``guidance_changed``) which the parent
+mixes into every objectives-generation prompt.  Like the
 Memory dialog it is modeless: every edit emits its result immediately,
 so there is no OK/Cancel split to keep in sync.
 """
@@ -19,6 +21,7 @@ from PyQt6.QtWidgets import (
     QDialog,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QMessageBox,
@@ -38,6 +41,7 @@ class ObjectivesDialog(QDialog):
     auto_generate_changed = pyqtSignal(bool)
     auto_complete_changed = pyqtSignal(bool)
     dynamic_changed = pyqtSignal(bool)
+    guidance_changed = pyqtSignal(str)
 
     def __init__(
         self,
@@ -46,6 +50,7 @@ class ObjectivesDialog(QDialog):
         count: int = 3,
         auto_complete: bool = False,
         dynamic: bool = False,
+        guidance: str = '',
         parent: QWidget | None = None,
     ):
         super().__init__(parent)
@@ -64,7 +69,8 @@ class ObjectivesDialog(QDialog):
             '"Chat objectives" block in the prompt. Uncheck an objective '
             'to leave it in the list but out of the prompt. Generate asks '
             'the model to propose objectives based on the character card '
-            '(and your opening message once there is one). Done marks an '
+            '(and your opening message once there is one). The Guide box '
+            'adds your own steer to every generated batch. Done marks an '
             'objective as achieved: it stays in the list, shown with a '
             'strike-through, and is no longer sent as a goal.'
         )
@@ -102,6 +108,26 @@ class ObjectivesDialog(QDialog):
         close_btn.clicked.connect(self.close)
         btn_row.addWidget(close_btn)
         layout.addLayout(btn_row)
+
+        # The user's own steer for generated objectives ({{char}} /
+        # {{user}} macros are substituted by the owner at prompt time).
+        guid_row = QHBoxLayout()
+        guid_row.addWidget(QLabel('Guide:'))
+        self._guidance_edit = QLineEdit()
+        self._guidance_edit.setPlaceholderText(
+            "e.g. {{char}} plays the role of a supervillain..."
+        )
+        self._guidance_edit.setText(guidance)
+        self._guidance_edit.setToolTip(
+            'Optional steer for generated objectives: the Generate '
+            'button, the before-first-reply auto-generation and the '
+            'dynamic top-up all follow it.\n'
+            'Supports {{char}} / {{user}} macros.\n'
+            'Applies to every character (a global Test setting).'
+        )
+        self._guidance_edit.textChanged.connect(self._on_guidance_changed)
+        guid_row.addWidget(self._guidance_edit, 1)
+        layout.addLayout(guid_row)
 
         gen_row = QHBoxLayout()
         gen_row.addWidget(QLabel('How many:'))
@@ -285,6 +311,9 @@ class ObjectivesDialog(QDialog):
     def _on_generate(self) -> None:
         self.generate_requested.emit(self._count_spin.value())
 
+    def _on_guidance_changed(self, text: str) -> None:
+        self.guidance_changed.emit(text)
+
     def _on_auto_toggled(self, checked: bool) -> None:
         self.auto_generate_changed.emit(checked)
 
@@ -323,6 +352,11 @@ class ObjectivesDialog(QDialog):
         self._dynamic_check.setChecked(bool(value))
         self._dynamic_check.blockSignals(False)
 
+    def set_guidance(self, value: str) -> None:
+        self._guidance_edit.blockSignals(True)
+        self._guidance_edit.setText(str(value or ''))
+        self._guidance_edit.blockSignals(False)
+
     def set_count(self, value: int) -> None:
         try:
             n = max(1, int(value or 3))
@@ -332,3 +366,6 @@ class ObjectivesDialog(QDialog):
 
     def count(self) -> int:
         return self._count_spin.value()
+
+    def guidance(self) -> str:
+        return self._guidance_edit.text().strip()

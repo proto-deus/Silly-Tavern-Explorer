@@ -332,6 +332,43 @@ class TestBuildObjectivesPrompts:
         )
         assert user == 'Recent conversation:\nAria: Welcome.\n\n|2'
 
+    def test_guidance_block_is_included(self):
+        _system, user = build_objectives_prompts(
+            _sample_card(), 2, guidance='{{char}} plays a supervillain.',
+            templates={
+                'objectives_system': 'SYS',
+                'objectives_user': '{guidance}|{count}',
+            },
+        )
+        assert user == (
+            'Extra guidance from the user (follow it when proposing '
+            'objectives):\n{{char}} plays a supervillain.\n\n|2'
+        )
+
+    def test_empty_guidance_leaves_no_text(self):
+        _system, user = build_objectives_prompts(
+            _sample_card(), 2, guidance='   ',
+            templates={
+                'objectives_system': 'SYS',
+                'objectives_user': '[{guidance}]{count}',
+            },
+        )
+        assert user == '[]2'
+
+    def test_guidance_appended_to_template_without_placeholder(self):
+        # A customized user template predating the guidance box has no
+        # {guidance} placeholder; the block is appended rather than lost.
+        _system, user = build_objectives_prompts(
+            _sample_card(), 2, guidance='Focus on betrayal.',
+            templates={
+                'objectives_system': 'SYS',
+                'objectives_user': 'Write {count} objectives.',
+            },
+        )
+        assert user.startswith('Write 2 objectives.\n\n')
+        assert 'Focus on betrayal.' in user
+        assert 'Extra guidance from the user' in user
+
     def test_omitted_existing_and_context_leave_no_text(self):
         _system, user = build_objectives_prompts(
             _sample_card(), 2, templates={
@@ -345,7 +382,7 @@ class TestBuildObjectivesPrompts:
         from src.ai_prompts import PLACEHOLDERS
         assert PLACEHOLDERS['objectives_user'] == (
             'name', 'description', 'personality', 'scenario', 'first_mes',
-            'count', 'opening', 'existing', 'context',
+            'count', 'opening', 'existing', 'context', 'guidance',
         )
 
     def test_default_user_template_has_no_unknown_placeholders(self):

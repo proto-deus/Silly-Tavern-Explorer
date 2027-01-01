@@ -660,6 +660,7 @@ class TestTab(QWidget):
         self._objectives_count = 3
         self._auto_complete_objectives = False
         self._dynamic_objectives = False
+        self._objectives_guidance = ''
         self._objectives_worker: _SummarizeWorker | None = None
         self._obj_char_id: int | None = None
         self._obj_session_id: str | None = None
@@ -812,12 +813,18 @@ class TestTab(QWidget):
         self._dynamic_objectives = bool(
             settings.get('objectives_dynamic', False),
         )
+        # The user's steer for generated objectives: global too, with
+        # {{char}} / {{user}} macros resolved per character at prompt time.
+        self._objectives_guidance = str(
+            settings.get('objectives_guidance', '') or '',
+        )
         dialog = getattr(self, '_objectives_dialog', None)
         if dialog is not None:
             dialog.set_auto_generate(self._auto_generate_objectives)
             dialog.set_count(self._objectives_count)
             dialog.set_auto_complete(self._auto_complete_objectives)
             dialog.set_dynamic(self._dynamic_objectives)
+            dialog.set_guidance(self._objectives_guidance)
         view = settings.get('view_mode', 'chat')
         self._view_mode = view if view in ('chat', 'visual_novel') else 'chat'
 
@@ -3544,6 +3551,7 @@ class TestTab(QWidget):
             self._objectives_dialog.set_count(self._objectives_count)
             self._objectives_dialog.set_auto_complete(self._auto_complete_objectives)
             self._objectives_dialog.set_dynamic(self._dynamic_objectives)
+            self._objectives_dialog.set_guidance(self._objectives_guidance)
 
     def _on_objectives(self) -> None:
         """Open the modeless Objectives dialog for this chat."""
@@ -3555,6 +3563,7 @@ class TestTab(QWidget):
                 count=self._objectives_count,
                 auto_complete=self._auto_complete_objectives,
                 dynamic=self._dynamic_objectives,
+                guidance=self._objectives_guidance,
                 parent=self,
             )
             self._objectives_dialog.objectives_changed.connect(self._on_objectives_changed)
@@ -3567,6 +3576,9 @@ class TestTab(QWidget):
             )
             self._objectives_dialog.dynamic_changed.connect(
                 self._on_dynamic_objectives_toggled,
+            )
+            self._objectives_dialog.guidance_changed.connect(
+                self._on_objectives_guidance_changed,
             )
         else:
             self._refresh_objectives_dialog()
@@ -3599,6 +3611,13 @@ class TestTab(QWidget):
         self._dynamic_objectives = bool(checked)
         settings = load_test_settings()
         settings['objectives_dynamic'] = self._dynamic_objectives
+        save_test_settings(settings)
+
+    def _on_objectives_guidance_changed(self, text: str) -> None:
+        """Persist the generation-guide steer (a global Test setting)."""
+        self._objectives_guidance = str(text or '')
+        settings = load_test_settings()
+        settings['objectives_guidance'] = self._objectives_guidance
         save_test_settings(settings)
 
     def _on_generate_objectives(self, count: int) -> None:
@@ -3654,9 +3673,17 @@ class TestTab(QWidget):
         if self._objectives_worker is not None or self._card is None:
             return False
         from src.ai_prompts import build_objectives_prompts
+        from src.chat_builder import substitute_macros
+        # The steer may reference the card or persona by macro, so it is
+        # resolved for the current chat before it reaches the prompt.
+        guidance = substitute_macros(
+            self._objectives_guidance,
+            self._user_name, self._card.name,
+            custom_macros=self._custom_macros,
+        )
         system, user = build_objectives_prompts(
             self._card, count, opening=self._objectives_opening_text(),
-            existing=existing, context=context,
+            existing=existing, context=context, guidance=guidance,
         )
         # Numbered one-per-line list: parse-friendly sampling.
         client = AIClient(for_structured_output(self._effective_preset()))

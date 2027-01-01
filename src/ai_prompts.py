@@ -737,6 +737,7 @@ DEFAULT_OBJECTIVES_USER = (
     '{opening}'
     '{existing}'
     '{context}'
+    '{guidance}'
     'Write exactly {count} objectives for this chat.'
 )
 
@@ -1045,7 +1046,7 @@ PLACEHOLDERS: dict[str, tuple[str, ...]] = {
     'objectives_system': (),
     'objectives_user': (
         'name', 'description', 'personality', 'scenario', 'first_mes',
-        'count', 'opening', 'existing', 'context',
+        'count', 'opening', 'existing', 'context', 'guidance',
     ),
     'objectives_status_system': (),
     'objectives_status_user': ('objectives', 'conversation'),
@@ -1383,6 +1384,7 @@ def build_objectives_prompts(
     opening: str = '',
     existing: list[str] | None = None,
     context: str = '',
+    guidance: str = '',
     templates: dict[str, str] | None = None,
 ) -> tuple[str, str]:
     """Build the (system, user) prompts for generating chat objectives.
@@ -1394,6 +1396,9 @@ def build_objectives_prompts(
     chat already has (so the model does not restate them) and *context* is
     a recent-conversation excerpt — both are used by the dynamic top-up
     path, which generates new objectives while the chat is underway.
+    *guidance* is the user's own steer from the Objectives dialog (e.g.
+    "{{char}} plays the role of a supervillain"), already macro-substituted
+    by the caller.
     """
     tmpl = templates or {}
     system = tmpl.get('objectives_system') or load_prompt('objectives_system')
@@ -1421,7 +1426,20 @@ def build_objectives_prompts(
     fields['context'] = (
         f'Recent conversation:\n{context_text}\n\n' if context_text else ''
     )
-    return substitute(_with_guard(system), **fields), substitute(user, **fields)
+    guidance_text = (guidance or '').strip()
+    fields['guidance'] = (
+        'Extra guidance from the user (follow it when proposing '
+        'objectives):\n'
+        f'{guidance_text}\n\n'
+        if guidance_text else ''
+    )
+    user_text = substitute(user, **fields)
+    if guidance_text and fields['guidance'] not in user_text:
+        # A customized user template without the {guidance} placeholder
+        # would silently drop the block; append it instead so the steer
+        # always reaches the model.
+        user_text = user_text.rstrip() + '\n\n' + fields['guidance'].strip()
+    return substitute(_with_guard(system), **fields), user_text
 
 
 def build_objectives_status_prompts(

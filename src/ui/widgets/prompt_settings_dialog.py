@@ -208,6 +208,7 @@ class _PromptTab(QWidget):
                 _SAMPLE_CARD, 3,
                 existing=['Find the lost map (completed)'],
                 context='User: Where are we going?\nAria: Behind the fold.',
+                guidance='{{char}} plays the role of a supervillain.',
                 templates=templates,
             )
             return [f'--- System ---\n{sys_p}\n\n--- User ---\n{user_p}']
