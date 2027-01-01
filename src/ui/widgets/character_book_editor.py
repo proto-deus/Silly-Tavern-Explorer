@@ -241,6 +241,9 @@ class CharacterBookEditor(QDialog):
         self.setWindowTitle('Character Book Editor')
         self.setMinimumWidth(500)
         self.setMinimumHeight(500)
+        # Reopen at the size and position the user last left it.
+        from src.ui.dialog_helper import remember_geometry
+        remember_geometry(self, 'character_book')
 
         self._book = parse_character_book(book_dict)
 

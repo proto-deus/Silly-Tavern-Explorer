@@ -64,6 +64,9 @@ class ContextInspectorDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle('Context Inspector')
         self.resize(760, 620)
+        # Reopen at the size and position the user last left it.
+        from src.ui.dialog_helper import remember_geometry
+        remember_geometry(self, 'context_inspector')
         self._preview = preview
         self._context_size = context_size
         self._preview_factory = preview_factory

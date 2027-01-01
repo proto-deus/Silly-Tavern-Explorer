@@ -17,6 +17,12 @@ from src.ui.widgets.async_image import (
 _STAR_FILLED = '\u2605'
 _STAR_OUTLINE = '\u2606'
 
+#: Sidebar (compact) cards: a portrait that fills the row width with the
+#: name stacked underneath, in the same card style the Library grid uses.
+#: The row width (image plus 12px of margins) fits the sidebar's fixed
+#: 208px scroll area.
+COMPACT_IMAGE_SIZE = 172
+
 
 def _format_token_count(count: int) -> str:
     if count >= 10000:
@@ -105,12 +111,11 @@ class CardThumbnail(QWidget):
         self._is_favorite = is_favorite
         self._thumb_path = thumb_path
         self._compact = compact
-        self._img_size = 48 if compact else 152
+        self._img_size = COMPACT_IMAGE_SIZE if compact else 152
         self._name_lines_max = 2 if compact else 3
         self._loader_owner = loader_owner
         self._star_label: _StarOverlay | None = None
         self._image_requested = False
-        self._compact_meta: QLabel | None = None
 
         self.setObjectName('cardThumbnail')
         self.setProperty('selected', False)
@@ -118,20 +123,21 @@ class CardThumbnail(QWidget):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAccessibleName(f'Character card: {name}')
 
+        # Both modes stack vertically: image on top, name underneath.  The
+        # sidebar rows run at the sidebar's own width instead of the grid
+        # tile size, and carry the token count as a badge over the portrait.
+        layout = QVBoxLayout(self)
         if compact:
-            layout = QHBoxLayout(self)
             layout.setContentsMargins(6, 6, 6, 6)
-            layout.setSpacing(10)
+            layout.setSpacing(6)
         else:
-            layout = QVBoxLayout(self)
             layout.setContentsMargins(5, 5, 5, 5)
             layout.setSpacing(7)
         self._root_layout = layout
 
         self._image_label = QLabel()
         self._image_label.setObjectName('cardImage')
-        image_height = 62 if compact else self._img_size
-        self._image_label.setFixedSize(self._img_size, image_height)
+        self._image_label.setFixedSize(self._img_size, self._img_size)
         self._image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._image_label.setAccessibleDescription('Character portrait')
         layout.addWidget(self._image_label, 0, Qt.AlignmentFlag.AlignTop)
@@ -164,15 +170,9 @@ class CardThumbnail(QWidget):
         name_row.addWidget(self._name_label, 1)
 
         if compact:
-            info_layout = QVBoxLayout()
-            info_layout.setContentsMargins(0, 2, 0, 2)
-            info_layout.setSpacing(4)
-            info_layout.addLayout(name_row)
-            self._compact_meta = QLabel()
-            self._compact_meta.setObjectName('cardMeta')
-            info_layout.addWidget(self._compact_meta)
-            info_layout.addStretch()
-            layout.addLayout(info_layout, 1)
+            # The name sits directly under the portrait; the token count
+            # rides as a badge over it (see _reposition_overlays).
+            layout.addLayout(name_row)
         else:
             layout.addLayout(name_row)
 
@@ -196,7 +196,7 @@ class CardThumbnail(QWidget):
         """Keep names legible while giving every grid row a stable rhythm."""
         fm = self._name_label.fontMetrics()
         line_height = fm.lineSpacing()
-        name_width = 108 if self._compact else self._img_size - 4
+        name_width = self._img_size - 4
         rect = fm.boundingRect(
             QRect(0, 0, max(20, name_width), 10000),
             Qt.TextFlag.TextWordWrap,
@@ -207,7 +207,9 @@ class CardThumbnail(QWidget):
 
         if self._compact:
             self._name_label.setFixedHeight(name_height)
-            self.setFixedSize(184, 76)
+            # Vertical margins (12) plus the gap between portrait and name (6).
+            total = self._img_size + 18 + name_height
+            self.setFixedSize(self._img_size + 12, total)
             return
 
         # Reserve two lines even for short names so badges and neighboring
@@ -287,26 +289,29 @@ class CardThumbnail(QWidget):
             self._token_badge.setText(text)
             self._token_badge.setToolTip(f'{count:,} tokens')
             self._token_badge.adjustSize()
+            self._token_badge.setVisible(True)
             self._reposition_overlays()
-            self._token_badge.setVisible(not self._compact)
-            if self._compact_meta is not None:
-                self._compact_meta.setText(f'{text} tokens')
         else:
             self._token_badge.hide()
-            if self._compact_meta is not None:
-                self._compact_meta.setText('')
 
     def _reposition_overlays(self) -> None:
+        """Pin the token badge and the favorite star over the portrait.
+
+        Both the Library grid and the sidebar rows use the same layout: the
+        favorite star in the lower-left corner, the token badge opposite it
+        on the lower-right.
+        """
         self._token_badge.adjustSize()
-        x = self._image_label.width() - self._token_badge.width() - 4
-        y = self._image_label.height() - self._token_badge.height() - 4
-        self._token_badge.move(max(0, x), max(0, y))
+        img = self._image_label
+        badge_y = max(0, img.height() - self._token_badge.height() - 4)
+        badge_x = max(0, img.width() - self._token_badge.width() - 4)
+        self._token_badge.move(badge_x, badge_y)
         self._token_badge.raise_()
         star = self._star_label
         if star is not None:
             star.adjustSize()
-            inset = 2 if self._compact else 4
-            star.move(inset, max(0, self._image_label.height() - star.height() - inset))
+            star_y = max(0, img.height() - star.height() - 4)
+            star.move(4, star_y)
             star.raise_()
 
     def _set_favorite_state(self, is_favorite: bool) -> None:

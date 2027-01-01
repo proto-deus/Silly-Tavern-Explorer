@@ -125,6 +125,9 @@ class DuplicateScannerDialog(QDialog):
         self.db = db
         self.setWindowTitle('Duplicate Scanner')
         self.setMinimumSize(900, 600)
+        # Reopen at the size and position the user last left it.
+        from src.ui.dialog_helper import remember_geometry
+        remember_geometry(self, 'duplicate_scanner')
         self._groups: list[list[dict]] = []
         self._scan_worker: _DuplicateScanWorker | None = None
         self._active_worker: _DuplicateScanWorker | None = None

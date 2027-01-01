@@ -103,6 +103,9 @@ class CharacterCreationWizard(QDialog):
 
         self.setWindowTitle('Create New Character')
         self.resize(760, 600)
+        # Reopen at the size and position the user last left it.
+        from src.ui.dialog_helper import remember_geometry
+        remember_geometry(self, 'character_wizard')
 
         layout = QHBoxLayout(self)
 

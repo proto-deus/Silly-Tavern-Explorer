@@ -37,6 +37,9 @@ class CollectionsManagerDialog(QDialog):
         self.changed = False
         self.setWindowTitle('Manage Collections')
         self.setMinimumWidth(380)
+        # Reopen at the size and position the user last left it.
+        from src.ui.dialog_helper import remember_geometry
+        remember_geometry(self, 'collections')
 
         layout = QVBoxLayout(self)
         self._list = QListWidget()

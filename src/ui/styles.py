@@ -415,6 +415,27 @@ QComboBox QAbstractItemView {
     selection-color: $fg_bright;
 }
 
+/* Multi-select drop-downs (collection filters) dress like the combos they
+   share a row with - an input, not a push button - so the row reads as one
+   set of filters. */
+QToolButton#multiSelect {
+    background-color: $input;
+    border: 1px solid $border_strong;
+    border-radius: 7px;
+    padding: 6px 24px 6px 10px;
+    min-height: 20px;
+    color: $fg;
+    font-weight: normal;
+}
+
+QToolButton#multiSelect:hover {
+    border-color: $muted_dim;
+}
+
+QToolButton#multiSelect:pressed, QToolButton#multiSelect:focus {
+    border: 1px solid $accent;
+}
+
 QTextEdit, QPlainTextEdit {
     background-color: $input;
     border: 1px solid $border_dim;

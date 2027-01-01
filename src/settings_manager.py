@@ -1000,33 +1000,55 @@ def clear_st_settings() -> None:
     s.remove('st/auto_detect_done')
 
 
+def _coerce_geometry(value) -> Optional[bytes]:
+    """Normalise a stored geometry blob into bytes, or None if unusable.
+
+    QSettings backends disagree about the stored type (raw bytes, a
+    QByteArray, or a hex string), so every geometry loader shares this
+    conversion.
+    """
+    if value is None:
+        return None
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value)
+    # PyQt6 may store the value as a QByteArray on some platforms.
+    try:
+        from PyQt6.QtCore import QByteArray
+        if isinstance(value, QByteArray):
+            return bytes(value)
+    except ImportError:
+        pass
+    if isinstance(value, str):
+        try:
+            return bytes.fromhex(value)
+        except ValueError:
+            logger.warning("Corrupted geometry value, ignoring saved state")
+            return None
+    logger.warning("Unexpected geometry type %r, ignoring", type(value).__name__)
+    return None
+
+
 def save_window_geometry(geometry: bytes) -> None:
     s = _get_settings()
     s.setValue('ui/window_geometry', bytes(geometry))
 
 
 def load_window_geometry() -> Optional[bytes]:
-    s = _get_settings()
-    geo = s.value('ui/window_geometry')
-    if geo is None:
-        return None
-    if isinstance(geo, (bytes, bytearray)):
-        return bytes(geo)
-    # PyQt6 may store the value as a QByteArray on some platforms.
-    try:
-        from PyQt6.QtCore import QByteArray
-        if isinstance(geo, QByteArray):
-            return bytes(geo)
-    except ImportError:
-        pass
-    if isinstance(geo, str):
-        try:
-            return bytes.fromhex(geo)
-        except ValueError:
-            logger.warning("Corrupted window geometry, ignoring saved value")
-            return None
-    logger.warning("Unexpected window geometry type %r, ignoring", type(geo).__name__)
-    return None
+    return _coerce_geometry(_get_settings().value('ui/window_geometry'))
+
+
+def save_dialog_geometry(key: str, geometry: bytes) -> None:
+    """Persist the geometry of one resizable popup window.
+
+    *key* identifies the window kind (e.g. ``'image_viewer'``); see
+    :func:`src.ui.dialog_helper.remember_geometry`.
+    """
+    _get_settings().setValue(f'ui/dialog_geometry/{key}', bytes(geometry))
+
+
+def load_dialog_geometry(key: str) -> Optional[bytes]:
+    """Return the saved geometry blob for window kind *key*, or None."""
+    return _coerce_geometry(_get_settings().value(f'ui/dialog_geometry/{key}'))
 
 
 def save_font_size(size: int) -> None:

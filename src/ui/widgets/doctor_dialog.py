@@ -90,6 +90,9 @@ class DoctorDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle('Library Check')
         self.resize(760, 520)
+        # Reopen at the size and position the user last left it.
+        from src.ui.dialog_helper import remember_geometry
+        remember_geometry(self, 'doctor')
         self._db = db
         self._report: doctor.DoctorReport | None = None
         self._plans: list[doctor.RepairPlan] = []

@@ -53,6 +53,9 @@ class MemoryDialog(QDialog):
         self.setWindowTitle('Chat Memory')
         self.setMinimumSize(500, 420)
         self.resize(600, 540)
+        # Reopen at the size and position the user last left it.
+        from src.ui.dialog_helper import remember_geometry
+        remember_geometry(self, 'memory')
         self._memories = [dict(m) for m in memories]
         self._attributes = [dict(a) for a in (attributes or [])]
         self._refreshing = False

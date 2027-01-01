@@ -36,7 +36,7 @@ def wrap_index(current: int, step: int, count: int) -> int:
 
 try:
     from PyQt6.QtCore import QRectF, Qt
-    from PyQt6.QtGui import QAction, QPainter, QPixmap, QTransform
+    from PyQt6.QtGui import QAction, QColor, QPainter, QPixmap, QTransform
     from PyQt6.QtWidgets import (
         QDialog,
         QFileDialog,
@@ -74,6 +74,20 @@ if QAction is not None:
             self._build_ui()
             self._load_image()
             self.resize(800, 700)
+            # Reopen at the size and position the user last left it.
+            from src.ui.dialog_helper import remember_geometry
+            remember_geometry(self, 'image_viewer')
+
+        def _apply_scene_background(self) -> None:
+            """Fill the dead space around the image with the theme's colour.
+
+            The scene's background brush paints everything outside the
+            pixmap (letterboxing and panning overflow), so it has to follow
+            the active theme instead of the hard-coded grey it used to be.
+            """
+            from src.ui.styles import current_palette
+
+            self._view.setBackgroundBrush(QColor(current_palette()['bg']))
 
         def _build_ui(self) -> None:
             layout = QVBoxLayout(self)
@@ -85,7 +99,7 @@ if QAction is not None:
             self._view.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
             self._view.setRenderHint(QPainter.RenderHint.Antialiasing)
             self._view.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-            self._view.setBackgroundBrush(Qt.GlobalColor.darkGray)
+            self._apply_scene_background()
             layout.addWidget(self._view, 1)
 
             btn_row = QHBoxLayout()
@@ -212,6 +226,9 @@ if QAction is not None:
 
         def showEvent(self, event) -> None:
             super().showEvent(event)
+            # Follow a theme switch that happened while the viewer was
+            # closed (the sidebar reuses one instance).
+            self._apply_scene_background()
             if self._fit_mode:
                 # Defer so the viewport has its final geometry.
                 from PyQt6.QtCore import QTimer

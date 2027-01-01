@@ -57,6 +57,9 @@ class ObjectivesDialog(QDialog):
         self.setWindowTitle('Chat Objectives')
         self.setMinimumSize(480, 420)
         self.resize(560, 520)
+        # Reopen at the size and position the user last left it.
+        from src.ui.dialog_helper import remember_geometry
+        remember_geometry(self, 'objectives')
         self._objectives = [dict(o) for o in (objectives or [])]
         self._refreshing = False
 

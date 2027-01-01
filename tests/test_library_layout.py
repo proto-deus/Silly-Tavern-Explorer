@@ -20,7 +20,17 @@ import pytest
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PyQt6.QtWidgets import QComboBox, QLabel, QLineEdit, QScrollArea, QWidget
+from PyQt6.QtCore import QEvent, QPointF, QTimer, Qt
+from PyQt6.QtGui import QKeyEvent, QMouseEvent
+from PyQt6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QScrollArea,
+    QWidget,
+)
 
 
 @pytest.fixture
@@ -282,3 +292,110 @@ class TestGridDividerAndDetailHeights:
         assert _summary_max_height(120, 18) == 48 + 18
         # Tall panes: the 1/3 rule keeps deciding.
         assert _summary_max_height(300, 18) == 100
+
+
+def _add_tag_via_db(tab, tag: str) -> None:
+    """Insert a card row carrying one tag (direct DB, no PNG needed)."""
+    import json
+
+    with tab.db._conn() as conn:
+        conn.execute(
+            'INSERT INTO characters (name, source_path, tags) VALUES (?, ?, ?)',
+            ('T', f'T-{tag}.png', json.dumps([tag])),
+        )
+
+
+def _click(qapp, widget) -> None:
+    """Deliver a left-click release to *widget* the way Qt would."""
+    pos = QPointF(widget.rect().center())
+    event = QMouseEvent(
+        QMouseEvent.Type.MouseButtonRelease,
+        pos,
+        QPointF(widget.mapToGlobal(widget.rect().center())),
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    QApplication.sendEvent(widget, event)
+
+
+class TestTagFilterHeaderChip:
+    """'Select Tags...' is gone; the 'Filter by tags:' chip opens the picker."""
+
+    def test_the_select_tags_button_is_gone(self, tab):
+        texts = [w.text() for w in tab.findChildren(QPushButton)]
+        assert 'Select Tags...' not in texts
+
+    def test_the_header_is_the_label_plus_clear(self, tab):
+        assert tab._filter_header_count == 2
+        widgets = []
+        for i in range(tab._filter_bar_layout.count()):
+            item = tab._filter_bar_layout.itemAt(i)
+            if item is not None and item.widget() is not None:
+                widgets.append(item.widget())
+        assert [w.text() for w in widgets[:2]] == ['Filter by tags:', 'Clear']
+
+    def test_the_label_wears_the_chip_style(self, tab):
+        assert isinstance(tab._filter_label, QLabel)
+        assert tab._filter_label.objectName() == 'filterChip'
+        assert tab._filter_label.cursor().shape() == (
+            Qt.CursorShape.PointingHandCursor
+        )
+
+    def test_clicking_the_label_opens_the_tag_dialog(self, tab, qapp):
+        opened = []
+
+        def auto_reject():
+            dlg = QApplication.activeModalWidget()
+            opened.append(dlg)
+            dlg.reject()
+
+        QTimer.singleShot(0, auto_reject)
+        _click(qapp, tab._filter_label)
+        qapp.processEvents()
+        assert len(opened) == 1
+
+    def test_return_key_opens_the_tag_dialog(self, tab, qapp):
+        opened = []
+
+        def auto_reject():
+            dlg = QApplication.activeModalWidget()
+            opened.append(dlg)
+            dlg.reject()
+
+        QTimer.singleShot(0, auto_reject)
+        event = QKeyEvent(
+            QEvent.Type.KeyPress, Qt.Key.Key_Return,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        QApplication.sendEvent(tab._filter_label, event)
+        qapp.processEvents()
+        assert len(opened) == 1
+
+    def test_a_click_can_filter_by_a_tag(self, tab, qapp):
+        _add_tag_via_db(tab, 'fantasy')
+
+        def auto_accept():
+            dlg = QApplication.activeModalWidget()
+            for i in range(dlg._list.count()):
+                item = dlg._list.item(i)
+                if item.data(Qt.ItemDataRole.UserRole) == 'fantasy':
+                    item.setCheckState(Qt.CheckState.Checked)
+                    break
+            dlg.accept()
+
+        QTimer.singleShot(0, auto_accept)
+        _click(qapp, tab._filter_label)
+        qapp.processEvents()
+        assert tab._selected_filter_tags == {'fantasy'}
+
+    def test_cancel_keeps_the_selection(self, tab, qapp):
+        tab._selected_filter_tags = {'keep-me'}
+
+        def auto_reject():
+            QApplication.activeModalWidget().reject()
+
+        QTimer.singleShot(0, auto_reject)
+        _click(qapp, tab._filter_label)
+        qapp.processEvents()
+        assert tab._selected_filter_tags == {'keep-me'}

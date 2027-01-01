@@ -145,6 +145,9 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
         layout = QHBoxLayout(central)
         layout.setContentsMargins(0, 0, 0, 0)
+        # A tight-but-present buffer between the sidebar's divider and the
+        # tab content; the tab pages add their own padding after this.
+        layout.setSpacing(4)
 
         self._sidebar = CharacterSidebar(db)
         layout.addWidget(self._sidebar)

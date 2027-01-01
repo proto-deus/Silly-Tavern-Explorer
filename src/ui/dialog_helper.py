@@ -36,3 +36,24 @@ def exec_dialog_with(dialog: QDialog, collect: Callable[[QDialog], object]) -> o
     finally:
         dialog.setParent(None)
         dialog.deleteLater()
+
+
+def remember_geometry(dialog: QDialog, key: str) -> None:
+    """Make *dialog* reopen at the size and position the user last left it.
+
+    The geometry is stored under ``ui/dialog_geometry/<key>``; while nothing
+    has been saved yet the dialog keeps its own built-in default size.  The
+    current geometry is saved when the dialog finishes (accept, reject, or
+    close), so resizing an open window is enough to update the stored value.
+
+    Call once from a dialog's constructor.  *key* must be unique per window
+    kind - two dialogs sharing a key also share their remembered geometry.
+    """
+    from src.settings_manager import load_dialog_geometry, save_dialog_geometry
+
+    saved = load_dialog_geometry(key)
+    if saved is not None:
+        dialog.restoreGeometry(saved)
+    dialog.finished.connect(
+        lambda _result: save_dialog_geometry(key, dialog.saveGeometry())
+    )

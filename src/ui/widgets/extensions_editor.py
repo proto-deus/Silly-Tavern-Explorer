@@ -128,6 +128,9 @@ class ExtensionsEditor(QDialog):
         self.setWindowTitle('Extensions Editor')
         self.setMinimumWidth(500)
         self.setMinimumHeight(350)
+        # Reopen at the size and position the user last left it.
+        from src.ui.dialog_helper import remember_geometry
+        remember_geometry(self, 'extensions_editor')
 
         self._data = filter_extensions(extensions, reserved_keys)
 

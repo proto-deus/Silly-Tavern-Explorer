@@ -341,6 +341,42 @@ def _filter_bar_height(rows_h: int, cap: int) -> int:
     return min(max(32, int(rows_h)), max(32, int(cap)))
 
 
+class _ClickableChip(QLabel):
+    """A chip-styled label that works like a button.
+
+    The tag-filter bar's header used a separate 'Select Tags...' push
+    button next to the label; the label itself is the affordance now, so it
+    keeps the exact same chip look (the QSS keys off ``filterChip``) but
+    reacts to clicks and keyboard activation.
+    """
+
+    clicked = pyqtSignal()
+
+    def __init__(self, text: str, tooltip: str = ''):
+        super().__init__(text)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        if tooltip:
+            self.setToolTip(tooltip)
+
+    def mouseReleaseEvent(self, event) -> None:
+        # Button semantics: activate on release of the left button.
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() in (
+            Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space,
+        ):
+            self.clicked.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
 class _DetailContainer(QWidget):
     """Detail pane that caps the summary's height to ~1/3 of its own height."""
 
@@ -530,7 +566,7 @@ class LibraryTab(QWidget):
         filter_layout.setContentsMargins(0, 4, 0, 4)
         filter_layout.setSpacing(2)
 
-        # The filter bar is a single wrapping row: the label, the button that
+        # The filter bar is a single wrapping row: the clickable label that
         # opens the tag-selection popup, the clear button, and the currently
         # selected tags (shown as removable chips) all flow together.
         self._filter_bar_scroll = QScrollArea()
@@ -541,22 +577,21 @@ class LibraryTab(QWidget):
         self._filter_bar_layout = FlowLayout(self._filter_bar_widget, margin=2, h_spacing=4, v_spacing=2, wrap_fudge=8)
         self._filter_bar_scroll.setWidget(self._filter_bar_widget)
 
-        filter_label = QLabel('Filter by tags:')
-        filter_label.setObjectName('filterChip')
-        self._filter_bar_layout.addWidget(filter_label)
-
-        self._tag_filter_btn = QPushButton('Select Tags...')
-        self._tag_filter_btn.clicked.connect(self._open_tag_filter_dialog)
-        self._filter_bar_layout.addWidget(self._tag_filter_btn)
+        self._filter_label = _ClickableChip(
+            'Filter by tags:', 'Pick the tags to filter the library by',
+        )
+        self._filter_label.setObjectName('filterChip')
+        self._filter_label.clicked.connect(self._open_tag_filter_dialog)
+        self._filter_bar_layout.addWidget(self._filter_label)
 
         self._clear_tags_btn = QPushButton('Clear')
         self._clear_tags_btn.setEnabled(False)
         self._clear_tags_btn.clicked.connect(self._clear_tag_filter)
         self._filter_bar_layout.addWidget(self._clear_tags_btn)
 
-        # The three widgets above are the fixed header; selected-tag chips are
+        # The two widgets above are the fixed header; selected-tag chips are
         # appended after them by _refresh_tag_filter().
-        self._filter_header_count = 3
+        self._filter_header_count = 2
 
         filter_layout.addWidget(self._filter_bar_scroll)
         self._filter_container = filter_container
@@ -867,7 +902,7 @@ class LibraryTab(QWidget):
 
     def _refresh_tag_filter(self) -> None:
         # Drop any existing selected-tag chips (everything after the fixed
-        # header: label, button, clear button).
+        # header: the clickable label and the clear button).
         while self._filter_bar_layout.count() > self._filter_header_count:
             item = self._filter_bar_layout.takeAt(self._filter_header_count)
             if item and item.widget():

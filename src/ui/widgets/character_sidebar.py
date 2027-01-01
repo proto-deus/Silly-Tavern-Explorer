@@ -99,7 +99,9 @@ class CharacterSidebar(QWidget):
 
         self.setObjectName('characterSidebar')
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 14, 8, 12)
+        # The sidebar's own right border is the divider, so only a small
+        # buffer is kept between the card column and the tab content.
+        layout.setContentsMargins(12, 14, 4, 12)
         layout.setSpacing(9)
 
         left_label = QLabel('Characters')

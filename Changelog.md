@@ -1,3 +1,15 @@
+v1.1.1
+
+Changes:
+-The shared character sidebar now shows each card as a large portrait with the character's name underneath, in the same card style as the Library grid, replacing the compact rows whose small portrait sat to the left of the name and was hard to make out. The token count moved onto the portrait as a badge in its lower-right corner - the same spot the Library grid uses, opposite the favorite star - and rows still load and scroll the same way.
+-The Library tab's "Filter by tags:" label is now the button that opens the tag picker, replacing the separate "Select Tags..." button that used to sit next to it.
+-Popup windows remember their size and position now: the image viewer and gallery lightbox, chat memory, chat objectives, the character wizard, the duplicate scanner, library statistics, the collections manager, the context inspector, the library check, the character book editor, the extensions editor, and batch generate all reopen the way the user left them.
+-Trimmed the dead space between the character sidebar and the tabs: the sidebar's inner right margin and the gap before the tab pages are slimmer now, keeping just a small buffer next to the sidebar's divider line.
+
+Fixes:
+-Fixed the Library tab's collection drop-down ("All Cards") looking like a push button instead of matching the drop-down menus beside it; it now shares the combo styling in both themes.
+-Fixed the image viewer painting the empty space around a picture in a hard-coded grey; the letterbox area now uses the theme background in dark and light mode and follows a theme switch.
+
 v1.1.0
 
 Changes:

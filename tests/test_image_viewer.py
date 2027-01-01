@@ -65,6 +65,58 @@ class TestImageViewerImport:
         assert GalleryLightbox is not None
 
 
+class TestViewerSceneBackground:
+    """The dead space around the image follows the theme, not a fixed grey."""
+
+    def test_letterbox_uses_the_theme_background(self, qapp):
+        from src.ui.styles import DARK_PALETTE
+        from src.ui.widgets.image_viewer import ImageViewer
+
+        viewer = ImageViewer('does-not-exist.png')
+        try:
+            assert viewer._view.backgroundBrush().color().name() == (
+                DARK_PALETTE['bg']
+            )
+        finally:
+            viewer.deleteLater()
+
+    def test_letterbox_is_not_the_old_grey(self, qapp):
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtGui import QColor
+
+        from src.ui.widgets.image_viewer import ImageViewer
+
+        viewer = ImageViewer('does-not-exist.png')
+        try:
+            assert viewer._view.backgroundBrush().color() != (
+                QColor(Qt.GlobalColor.darkGray)
+            )
+        finally:
+            viewer.deleteLater()
+
+    def test_a_theme_switch_while_closed_applies_on_show(self, qapp, monkeypatch):
+        import src.ui.styles as styles
+        from src.ui.widgets.image_viewer import ImageViewer
+
+        monkeypatch.setattr(styles, 'current_palette', lambda: styles.LIGHT_PALETTE)
+        viewer = ImageViewer('does-not-exist.png')
+        try:
+            assert viewer._view.backgroundBrush().color().name() == (
+                styles.LIGHT_PALETTE['bg']
+            )
+            # The theme flips while the viewer is closed: the next show
+            # re-reads the palette (the sidebar reuses one instance).
+            monkeypatch.setattr(styles, 'current_palette', lambda: styles.DARK_PALETTE)
+            viewer.show()
+            qapp.processEvents()
+            assert viewer._view.backgroundBrush().color().name() == (
+                styles.DARK_PALETTE['bg']
+            )
+        finally:
+            viewer.close()
+            viewer.deleteLater()
+
+
 @pytest.fixture
 def lightbox(qapp):
     from src.ui.widgets.image_viewer import GalleryLightbox

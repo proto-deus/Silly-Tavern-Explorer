@@ -203,6 +203,9 @@ class BatchGenerateDialog(QDialog):
 
         self.setWindowTitle('Batch Generate')
         self.setMinimumWidth(420)
+        # Reopen at the size and position the user last left it.
+        from src.ui.dialog_helper import remember_geometry
+        remember_geometry(self, 'batch_generate')
 
         layout = QVBoxLayout(self)
 

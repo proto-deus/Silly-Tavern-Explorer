@@ -126,6 +126,45 @@ class TestMultiSelectDropdown:
         assert rule is not None
         assert 'text-align: left' in rule.group(1)
 
+    def test_the_widget_carries_the_input_object_name(self, qapp):
+        dd = _make_dropdown(qapp)
+        assert dd.objectName() == 'multiSelect'
+
+    def test_the_button_dresses_like_the_combos(self):
+        """The closed button looks like the QComboBox beside it (an input),
+        not like a push button - that mismatch is what users saw on the
+        Library tab's Collection row."""
+        import re
+
+        from src.ui.styles import DARK_PALETTE, get_dark_theme
+
+        qss = get_dark_theme(13)
+        rule = re.search(r'QToolButton#multiSelect\s*\{([^}]*)\}', qss)
+        assert rule is not None
+        body = rule.group(1)
+        assert f"background-color: {DARK_PALETTE['input']}" in body
+        assert f"border: 1px solid {DARK_PALETTE['border_strong']}" in body
+        assert 'font-weight: normal' in body
+        # No bold-button dress and no push-button background.
+        assert f"background-color: {DARK_PALETTE['panel']}" not in body
+
+    def test_hover_and_focus_follow_the_combo_states(self):
+        import re
+
+        from src.ui.styles import DARK_PALETTE, get_dark_theme
+
+        qss = get_dark_theme(13)
+        hover = re.search(
+            r'QToolButton#multiSelect:hover\s*\{([^}]*)\}', qss,
+        )
+        focus = re.search(
+            r'QToolButton#multiSelect:(?:pressed, )?focus\s*\{([^}]*)\}', qss,
+        )
+        assert hover is not None
+        assert f"border-color: {DARK_PALETTE['muted_dim']}" in hover.group(1)
+        assert focus is not None
+        assert 'border: 1px solid' in focus.group(1)
+
     def test_clicking_a_checkable_item_keeps_the_popup_open(self, qapp):
         from PyQt6.QtCore import QEvent, QPointF, Qt
         from PyQt6.QtGui import QMouseEvent

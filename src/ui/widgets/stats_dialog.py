@@ -123,6 +123,9 @@ class StatsDialog(QDialog):
         self.db = db
         self.setWindowTitle('Library Statistics')
         self.setMinimumSize(640, 700)
+        # Reopen at the size and position the user last left it.
+        from src.ui.dialog_helper import remember_geometry
+        remember_geometry(self, 'stats')
 
         outer = QVBoxLayout(self)
 

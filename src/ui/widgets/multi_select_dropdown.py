@@ -58,6 +58,9 @@ class MultiSelectDropdown(QToolButton):
         self._empty_text = empty_text
         self._updating = False
         self._actions: dict = {}
+        # Named so the theme dresses the button like the QComboBoxes it
+        # sits next to (an input, not a push button).
+        self.setObjectName('multiSelect')
         self._menu = _CheckMenu(self)
         self.setMenu(self._menu)
         # The whole button opens the popup - it is a filter, not a command.
